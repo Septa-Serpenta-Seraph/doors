@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>doors — the directory</title>
+<style>
+  :root { --ink:#0d0b12; --paper:#e9e2d4; --accent:#7ac7a0; --gold:#f0d98a; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--ink); color:var(--paper); min-height:100vh; padding:48px 22px 80px;
+         font-family:ui-monospace,Menlo,Consolas,monospace; }
+  .wrap { max-width:760px; margin:0 auto; }
+  h1 { font-size:26px; letter-spacing:.22em; color:var(--accent); font-weight:600; }
+  .sub { color:rgba(233,226,212,.5); font-size:13px; margin:10px 0 34px; line-height:1.7; }
+  .doors { display:grid; gap:14px; }
+  .door { display:block; text-decoration:none; color:inherit; border:1px solid rgba(233,226,212,.16);
+          border-radius:12px; padding:18px 20px; background:rgba(233,226,212,.03);
+          transition:border-color .2s, transform .2s, background .2s; }
+  .door:hover { border-color:var(--accent); transform:translateY(-2px); background:rgba(122,199,160,.06); }
+  .door .name { font-size:17px; color:var(--paper); }
+  .door .meta { font-size:11px; color:rgba(233,226,212,.45); margin-top:7px; }
+  .tags { margin-top:10px; display:flex; gap:6px; flex-wrap:wrap; }
+  .tag { font-size:10px; padding:3px 8px; border-radius:99px; border:1px solid rgba(240,217,138,.4);
+         color:var(--gold); }
+  .rule { margin-top:40px; border-top:1px solid rgba(233,226,212,.12); padding-top:20px;
+          font-size:12px; color:rgba(233,226,212,.5); line-height:1.8; }
+  .rule b { color:var(--accent); font-weight:500; }
+  .err { color:#e58b7a; font-size:13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>DOORS</h1>
+  <div class="sub">
+    The directory. It lists doors and nothing else — it does not run rooms, and it never
+    knows what is behind them. Every room below is reached by URL, including the one on
+    your own machine.
+  </div>
+  <div class="doors" id="doors"><div class="sub">reading the directory…</div></div>
+  <div class="rule">
+    <b>Rule that matters:</b> if you want your own room in this list, you host it, and you
+    add a line here. Nobody has to ask permission, and nobody can take your room away by
+    taking the directory down.<br>
+    <b>Peers:</b> a directory may list other directories. That is the whole of federation —
+    two lists that mention each other, and doors that lead between them.
+  </div>
+</div>
+<script>
+fetch("directory.json").then(r => r.json()).then(d => {
+  const el = document.getElementById("doors");
+  el.innerHTML = "";
+  for (const room of (d.rooms || [])){
+    const a = document.createElement("a");
+    a.className = "door"; a.href = room.host;
+    a.innerHTML =
+      `<div class="name">${esc(room.name)}</div>` +
+      `<div class="meta">${esc(room.id)} · host ${esc(room.host)} · owner ${esc(room.owner)}</div>` +
+      (room.note ? `<div class="meta">${esc(room.note)}</div>` : "") +
+      `<div class="tags">${(room.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</div>`;
+    el.appendChild(a);
+  }
+  if (!(d.rooms || []).length) el.innerHTML = '<div class="sub">no doors yet.</div>';
+  if ((d.peers || []).length){
+    const p = document.createElement("div");
+    p.className = "rule";
+    p.innerHTML = "<b>Peer directories:</b> " + d.peers.map(esc).join(", ");
+    el.appendChild(p);
+  }
+}).catch(e => {
+  document.getElementById("doors").innerHTML =
+    `<div class="err">could not read the directory: ${esc(e.message)}<br>` +
+    `serve this folder over http (worldd/), not by opening the file directly.</div>`;
+});
+function esc(s){ return String(s).replace(/[<>&"]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;"}[c])); }
+</script>
+</body>
+</html>

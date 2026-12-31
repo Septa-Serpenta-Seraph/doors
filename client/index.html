@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>doors — the parlour</title>
+<style>
+  :root { --ink:#0d0b12; --paper:#e9e2d4; --accent:#7ac7a0; }
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { height:100%; overflow:hidden; background:var(--ink); color:var(--paper);
+              font-family:ui-monospace,Menlo,Consolas,monospace; }
+  #view { display:block; width:100%; height:100%; touch-action:none; }
+  #who { position:fixed; top:8px; right:8px; font-size:11px; line-height:1.5; text-align:right;
+         background:rgba(13,11,18,.62); border:1px solid rgba(233,226,212,.14); border-radius:8px;
+         padding:6px 9px; max-width:46vw; }
+  #who b { color:var(--accent); font-weight:600; }
+  #who .ag { color:#f0d98a; }
+  #hint { position:fixed; top:8px; left:8px; font-size:11px; color:rgba(233,226,212,.5);
+          max-width:44vw; line-height:1.45; }
+  #bar { position:fixed; left:0; right:0; bottom:0; display:flex; gap:6px; padding:8px;
+         background:linear-gradient(180deg,rgba(13,11,18,0),rgba(13,11,18,.92) 40%); }
+  #say { flex:1; min-width:0; background:rgba(233,226,212,.07); color:var(--paper);
+         border:1px solid rgba(233,226,212,.18); border-radius:10px; padding:11px 13px;
+         font:inherit; font-size:15px; outline:none; }
+  #say:focus { border-color:var(--accent); }
+  #send { background:rgba(122,199,160,.18); border:1px solid var(--accent); color:var(--paper);
+          border-radius:10px; padding:0 15px; font:inherit; font-size:13px; }
+  #stick { position:fixed; left:18px; bottom:78px; width:118px; height:110px; border-radius:50%;
+           border:1px solid rgba(233,226,212,.18); background:rgba(233,226,212,.05);
+           display:none; touch-action:none; }
+  #knob { position:absolute; left:50%; top:50%; width:46px; height:46px; margin:-23px 0 0 -46px;
+          border-radius:50%; background:rgba(122,199,160,.34); border:1px solid rgba(122,199,160,.7);
+          transform:translate(0,-0px); }
+  body.touch #bar { bottom:0; }
+  #boot { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+          flex-direction:column; gap:14px; background:var(--ink); font-size:13px; text-align:center;
+          padding:24px; }
+  #go { background:rgba(122,199,160,.16); border:1px solid var(--accent); color:var(--paper);
+        padding:14px 22px; border-radius:12px; font:inherit; font-size:15px; }
+  #boot small { color:rgba(233,226,212,.45); max-width:34ch; line-height:1.6; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hint"></div>
+<div id="who"></div>
+<div id="stick"><div id="knob"></div></div>
+<div id="bar"><input id="say" placeholder="say something…" autocomplete="off" maxlength="240">
+  <button id="send">send</button></div>
+<div id="boot">
+  <div style="font-size:20px;letter-spacing:.14em;color:var(--accent)">THE PARLOUR</div>
+  <button id="go">walk in</button>
+  <small>WASD or arrows to walk · drag the stick on a phone · Enter to talk</small>
+</div>
+
+<script>
+/* ---------- Doors client v0.1 — isometric, one room, presence over WS ---------- */
+const TW = 64, TH = 32, WALLH = 46;
+const cv = document.getElementById("view"), ctx = cv.getContext("2d");
+let DPR = Math.min(devicePixelRatio || 1, 2), VW = 0, VH = 0;
+
+function fit(){
+  VW = innerWidth; VH = innerHeight;
+  cv.width = Math.floor(VW * DPR); cv.height = Math.floor(VH * DPR);
+  cv.style.width = VW + "px"; cv.style.height = VH + "px";
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+}
+addEventListener("resize", fit); fit();
+
+if (matchMedia("(pointer: coarse)").matches){
+  document.body.classList.add("touch");
+  document.getElementById("stick").style.display = "block";
+}
+
+/* ---------- state ---------- */
+let room = null;            // {rows, size, solid, props, screens, ...}
+let me = { id:null, x:8.5, y:12.5, dir:2 };
+const others = new Map();   // id -> {x,y,rdx,ry,dir,name,kind,avatar,saying,saidAt,tx,ty}
+const screens = new Map();  // id -> {title, lines, at}
+let cam = { x: 0, y: 0, init: false };
+let ws = null, connected = false, started = false;
+
+const SOLID = new Set(["#", "w", "W"]);
+let BLOCKED = new Set();
+
+/* ---------- room geometry ---------- */
+function recomputeBlocked(){
+  BLOCKED = new Set();
+  for (const p of (room.props || [])){
+    if (p.solid === false) continue;
+    for (let dx = 0; dx < (p.w || 1); dx++)
+      for (let dy = 0; dy < (p.h || 1); dy++)
+        BLOCKED.add((p.x + dx) + "," + (p.y + dy));
+  }
+}
+function walkable(x, y){
+  const ix = Math.floor(x), iy = Math.floor(y);
+  if (ix < 0 || iy < 0 || ix >= room.size[0] || iy >= room.size[1]) return false;
+  if (SOLID.has(room.rows[iy][ix])) return false;
+  return !BLOCKED.has(ix + "," + iy);
+}
+
+/* ---------- projection ---------- */
+const isoX = (x, y) => (x - y) * (TW / 2);
+const isoY = (x, y) => (x + y) * (TH / 2);
+
+function toScreen(x, y){
+  return [ isoX(x, y) - cam.x + VW / 2, isoY(x, y) - cam.y + VH / 2 ];
+}
+
+/* ---------- palettes ---------- */
+const FLOOR = ["#2f2b3c", "#332e41"];
+const RUG   = ["#4a2f42", "#543449"];
+const WALLTOP = "#3b3550", WALLFACE = "#241f33", WALLEDGE = "rgba(0,0,0,.35)";
+
+function diamond(sx, sy, fill, lift){
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - TH/2 - (lift||0));
+  ctx.lineTo(sx + TW/2, sy - (lift||0));
+  ctx.lineTo(sx, sy + TH/2 - (lift||0));
+  ctx.lineTo(sx - TW/2, sy - (lift||0));
+  ctx.closePath();
+  ctx.fillStyle = fill; ctx.fill();
+}
+
+/* ---------- terrain ---------- */
+function drawTerrain(){
+  const [w, h] = room.size;
+  const items = [];
+  for (let y = 0; y < h; y++){
+    for (let x = 0; x < w; x++){
+      const ch = room.rows[y][x];
+      const d = x + y;
+      items.push({ d, kind:"tile", x, y, ch });
+    }
+  }
+  for (const p of (room.props || [])) items.push({ d: p.x + p.y + 0.5, kind:"prop", p });
+  for (const o of others.values()) items.push({ d: Math.floor(o.x) + Math.floor(o.y) + 0.02, kind:"who", o });
+  items.push({ d: Math.floor(me.x) + Math.floor(me.y) + 0.03, kind:"who", o: {...me, isMe:true} });
+  items.sort((a, b) => a.d - b.d);
+  for (const it of items){
+    if (it.kind === "tile") drawTile(it.x, it.y, it.ch);
+    else if (it.kind === "prop") drawProp(it.p);
+    else drawWho(it.o);
+  }
+}
+
+function drawTile(x, y, ch){
+  const [sx, sy] = toScreen(x, y);
+  if (sx < -TW || sx > VW + TW || sy < -TH*2 || sy > VH + TH*2) return;
+  if (SOLID.has(ch)){
+    diamond(sx, sy - WALLH, WALLTOP);                       // top face
+    // front faces: left and right
+    ctx.fillStyle = WALLFACE;
+    ctx.beginPath();
+    ctx.moveTo(sx - TW/2, sy - WALLH);
+    ctx.lineTo(sx, sy + TH/2 - WALLH);
+    ctx.lineTo(sx, sy + TH/2);
+    ctx.lineTo(sx - TW/2, sy);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(sx + TW/2, sy - WALLH);
+    ctx.lineTo(sx, sy + TH/2 - WALLH);
+    ctx.lineTo(sx, sy + TH/2);
+    ctx.lineTo(sx + TW/2, sy);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = WALLEDGE; ctx.lineWidth = 1;
+    ctx.stroke();
+    if (ch === "w"){                                        // a window in the face
+      ctx.fillStyle = "rgba(140,190,235,.5)";
+      ctx.beginPath();
+      ctx.moveTo(sx - TW/2 + 8, sy - WALLH + 12);
+      ctx.lineTo(sx - 6, sy + TH/2 - WALLH + 8);
+      ctx.lineTo(sx - 6, sy + TH/2 - 6);
+      ctx.lineTo(sx - TW/2 + 8, sy - 4);
+      ctx.closePath(); ctx.fill();
+    }
+    return;
+  }
+  diamond(sx, sy, (x + y) % 2 ? FLOOR[0] : FLOOR[1]);
+  if (ch === ",") diamond(sx, sy, (x + y) % 2 ? RUG[0] : RUG[1]);
+  if (ch === "D"){
+    diamond(sx, sy, "#5a4030");
+    ctx.strokeStyle = "rgba(240,217,138,.5)"; ctx.lineWidth = 1.5;
+    diamond(sx, sy, "rgba(0,0,0,0)");
+    ctx.stroke();
+  }
+  // subtle grid so movement reads
+  ctx.strokeStyle = "rgba(0,0,0,.14)"; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy - TH/2); ctx.lineTo(sx + TW/2, sy);
+  ctx.lineTo(sx, sy + TH/2); ctx.lineTo(sx - TW/2, sy);
+  ctx.closePath(); ctx.stroke();
+}
+
+/* ---------- props ---------- */
+function drawProp(p){
+  const [sx, sy] = toScreen(p.x, p.y);
+  if (sx < -160 || sx > VW + 160 || sy < -200 || sy > VH + 200) return;
+  if (p.kind === "desk"){
+    const w = TW * 0.95, h = 26;
+    ctx.fillStyle = "#4a3527";
+    ctx.beginPath();
+    ctx.moveTo(sx - w/2, sy - 12); ctx.lineTo(sx, sy - 12 + TH/2);
+    ctx.lineTo(sx + w/2, sy - 12); ctx.lineTo(sx, sy - 12 - TH/2);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#3a281d";
+    ctx.fillRect(sx - w/2, sy - 12 + TH/2 - 18, w, 18);
+    drawScreen(p);
+  } else if (p.kind === "couch"){
+    ctx.fillStyle = "#3f3357";
+    ctx.beginPath();
+    ctx.moveTo(sx - 30, sy - 8); ctx.lineTo(sx, sy - 8 + TH/2);
+    ctx.lineTo(sx + 30, sy - 8); ctx.lineTo(sx, sy - 8 - TH/2);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#302748"; ctx.fillRect(sx - 30, sy - 8 + TH/2 - 20, 60, 20);
+  } else if (p.kind === "plant"){
+    ctx.strokeStyle = "#4f7a52"; ctx.lineWidth = 3;
+    for (let i = -2; i <= 2; i++){
+      ctx.beginPath(); ctx.moveTo(sx, sy - 4);
+      ctx.quadraticCurveTo(sx + i*9, sy - 26, sx + i*15, sy - 38); ctx.stroke();
+    }
+    ctx.fillStyle = "#5a4030"; ctx.fillRect(sx - 9, sy - 8, 18, 12);
+  } else if (p.kind === "lamp"){
+    ctx.strokeStyle = "#6b6250"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(sx, sy - 2); ctx.lineTo(sx, sy - 44); ctx.stroke();
+    const g = ctx.createRadialGradient(sx, sy - 48, 2, sx, sy - 48, 30);
+    g.addColorStop(0, "rgba(255,226,150,.55)"); g.addColorStop(1, "rgba(255,226,150,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy - 48, 30, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#f0d98a"; ctx.beginPath(); ctx.arc(sx, sy - 48, 6, 0, 6.29); ctx.fill();
+  }
+}
+
+function drawScreen(p){
+  if (!p.screen) return;
+  const sc = screens.get(p.screen);
+  if (!sc) return;
+  const [sx, sy] = toScreen(p.x, p.y);
+  const bw = 118, bh = 64, bx = sx - bw/2, by = sy - 92;
+  ctx.fillStyle = "rgba(6,10,8,.92)";
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.strokeStyle = "rgba(122,199,160,.55)"; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh);
+  ctx.font = "8px ui-monospace,monospace"; ctx.fillStyle = "#7ac7a0";
+  const lines = (sc.lines || []).slice(-6);
+  lines.forEach((ln, i) => ctx.fillText(String(ln).slice(0, 22), bx + 5, by + 12 + i * 9));
+  const fresh = (Date.now()/1000 - (sc.at || 0)) < 2.0;
+  if (fresh && Math.floor(Date.now()/380) % 2 === 0){          // cursor blinks while working
+    ctx.fillStyle = "#e9e2d4";
+    ctx.fillRect(bx + 5, by + bh - 12, 5, 7);
+  }
+  ctx.fillStyle = "rgba(122,199,160,.75)";
+  ctx.font = "7px ui-monospace,monospace";
+  ctx.fillText(String(sc.title || "").slice(0, 20), bx + 5, by - 3);
+}
+
+/* ---------- residents ---------- */
+function avatarColors(a){
+  return { skin: ["#c98f6b", "#e0b090", "#8d5a3b"][a.body % 3],
+           hair: ["#1d1a22", "#5a3a20", "#c9a227"][a.hair % 3],
+           shirt: a.shirt || "#7ac7a0" };
+}
+
+function drawWho(o){
+  const [sx, sy] = toScreen(o.x, o.y);
+  const c = avatarColors(o.avatar || {});
+  const bob = Math.sin((performance.now()/380) + (o.x + o.y)) * (o.moving ? 1.6 : 0.5);
+  ctx.fillStyle = "rgba(0,0,0,.34)";
+  ctx.beginPath(); ctx.ellipse(sx, sy + 2, 13, 6, 0, 0, 6.29); ctx.fill();
+  const gy = sy - 4 + bob;
+  ctx.fillStyle = c.shirt;                                  // body
+  ctx.beginPath();
+  ctx.moveTo(sx - 9, gy); ctx.quadraticCurveTo(sx, gy - 34, sx + 9, gy);
+  ctx.quadraticCurveTo(sx, gy + 5, sx - 9, gy); ctx.fill();
+  ctx.fillStyle = c.skin;                                   // head
+  ctx.beginPath(); ctx.arc(sx, gy - 34, 7.2, 0, 6.29); ctx.fill();
+  ctx.fillStyle = c.hair;                                   // hair
+  ctx.beginPath(); ctx.arc(sx, gy - 37, 7.2, Math.PI, 0); ctx.fill();
+  if (o.kind === "agent"){                                  // never hidden, never optional
+    ctx.fillStyle = "#f0d98a";
+    ctx.beginPath();
+    const ay = gy - 50;
+    ctx.moveTo(sx, ay - 4); ctx.lineTo(sx + 4, ay); ctx.lineTo(sx, ay + 4); ctx.lineTo(sx - 4, ay);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.font = "10px ui-monospace,monospace"; ctx.textAlign = "center";
+  ctx.fillStyle = o.isMe ? "#e9e2d4" : "rgba(233,226,212,.8)";
+  const label = (o.name || "?") + (o.kind === "agent" ? " ◆" : "");
+  ctx.fillText(label, sx, gy - 46);
+  if (o.saying){
+    const age = (Date.now()/1000) - (o.saidAt || 0);
+    if (age < 7){
+      ctx.font = "11px ui-monospace,monospace";
+      const txt = o.saying.length > 42 ? o.saying.slice(0, 41) + "…" : o.saying;
+      const wpx = ctx.measureText(o.saying).width > 200 ? 200 : ctx.measureText(o.saying).width;
+      const by = gy - 74;
+      ctx.fillStyle = "rgba(233,226,212,.94)";
+      roundRect(sx - wpx/2 - 7, by, wpx + 14, 20, 6); ctx.fill();
+      ctx.fillStyle = "#141018"; ctx.fillText(o.saying, sx, by + 14);
+      ctx.fillStyle = "rgba(233,226,212,.94)";
+      ctx.beginPath(); ctx.moveTo(sx - 4, by + 20); ctx.lineTo(sx + 4, by + 20);
+      ctx.lineTo(sx, by + 25); ctx.closePath(); ctx.fill();
+    }
+  }
+  ctx.textAlign = "left";
+}
+function roundRect(x, y, w, h, r){
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+/* ---------- loop ---------- */
+function render(){
+  ctx.fillStyle = "#0d0b12"; ctx.fillRect(0, 0, VW, VH);
+  if (!room) return;
+  const tx = isoX(me.x, me.y), ty = isoY(me.x, me.y);
+  if (!cam.init){ cam.x = tx; cam.y = ty; cam.init = true; }
+  cam.x += (tx - cam.x) * 0.12;
+  cam.y += (ty - cam.y) * 0.12;
+  drawTerrain();
+  drawHint();
+}
+
+let lastSend = 0, moved = false;
+function tick(){
+  const spd = 3.1 / 60;
+  let vx = 0, vy = 0;
+  if (keys.w) { vx -= 1; vy -= 1; }
+  if (keys.s) { vx += 1; vy += 1; }
+  if (keys.a) { vx -= 1; vy += 1; }
+  if (keys.d) { vx += 1; vy -= 1; }
+  if (stick.x || stick.y){ vx += stick.x; vy += stick.y; }
+  const len = Math.hypot(vx, vy);
+  if (len > 0 && started){
+    vx /= len; vy /= len;
+    const nx = me.x + vx * spd * 1.9, ny = me.y + vy * spd * 1.9;
+    if (walkable(nx, me.y)) me.x = nx;
+    if (walkable(me.x, ny)) me.y = ny;
+    me.dir = Math.atan2(vy, vx) < 0 ? 0 : 2;
+    moved = true;
+    const now = performance.now();
+    if (connected && now - lastSend > 90){
+      lastSend = now; moved = false;
+      send({ t:"pos", x: me.x, y: me.y, dir: me.dir });
+    }
+  }
+  // interpolate everyone else
+  for (const o of others.values()){
+    o.x += (o.tx - o.x) * 0.25;
+    o.y += (o.ty - o.y) * 0.25;
+  }
+  render();
+  requestAnimationFrame(tick);
+}
+const keys = Object.create(null);
+const KEYMAP = { w:"w", a:"a", s:"s", d:"d", arrowup:"w", arrowdown:"s", arrowleft:"a", arrowright:"d" };
+addEventListener("keydown", e => {
+  const k = KEYMAP[e.key.toLowerCase()];
+  if (k){ keys[k] = true; e.preventDefault(); }
+});
+addEventListener("keyup", e => {
+  const k = KEYMAP[e.key.toLowerCase()];
+  if (k) keys[k] = false;
+});
+
+/* ---------- touch stick ---------- */
+const stick = { x:0, y:0 };
+const stickEl = document.getElementById("stick"), knob = document.getElementById("knob");
+let stickId = null;
+function stickFrom(e){
+  const r = stickEl.getBoundingClientRect();
+  const cx = r.left + r.width/2, cy = r.top + r.height/2;
+  let dx = e.clientX - cx, dy = e.clientY - cy;
+  const m = Math.hypot(dx, dy), max = r.width/2 - 20;
+  if (m > max){ dx = dx/m*max; dy = dy/m*max; }
+  stick.x = dx / max; stick.y = dy / max;
+  knob.style.transform = `translate(${dx}px,${dy}px)`;
+}
+stickEl.addEventListener("pointerdown", e => { stickId = e.pointerId; stickEl.setPointerCapture(e.pointerId); stickFrom(e); e.preventDefault(); });
+stickEl.addEventListener("pointermove", e => { if (e.pointerId === stickId) { stickFrom(e); e.preventDefault(); } });
+const stickEnd = e => { if (e.pointerId === stickId){ stickId = null; stick.x = stick.y = 0; knob.style.transform = "translate(0,0)"; } };
+stickEl.addEventListener("pointerup", stickEnd);
+stickEl.addEventListener("pointercancel", stickEnd);
+
+/* ---------- chat ---------- */
+const sayEl = document.getElementById("say");
+function submitSay(){
+  const text = sayEl.value.trim();
+  if (!text) return;
+  sayEl.value = "";
+  send({ t:"say", text });
+  me.saying = text; me.saidAt = Date.now()/1000;
+}
+document.getElementById("send").addEventListener("click", submitSay);
+sayEl.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); submitSay(); } });
+
+/* ---------- network ---------- */
+function send(o){ if (ws && ws.readyState === 1){ try { ws.send(JSON.stringify(o)); } catch(e){} } }
+
+function connect(){
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  ws = new WebSocket(proto + "//" + location.host + "/ws");
+  ws.onopen = () => {
+    connected = true;
+    send({ t:"hello", name: myName, kind:"human", avatar: myAvatar });
+  };
+  ws.onmessage = ev => {
+    let m; try { m = JSON.parse(ev.data); } catch(e){ return; }
+    if (m.t === "denied"){ toast("that room said no: " + (m.why || "no reason")); return; }
+    if (m.t === "snap"){
+      room = m.room; recomputeBlocked();
+      me.id = m.you ? m.you.id : null;
+      others.clear();
+      screens.clear();
+      for (const s of (m.screens || [])) screens.set(s.id, s);
+      for (const r of (m.residents || [])){
+        if (me.id && r.id === me.id){ me.x = r.x; me.y = r.y; continue; }
+        others.set(r.id, {...r, tx:r.x, ty:r.y, saying:r.saying, saidAt:r.said_at});
+      }
+      renderWho();
+      return;
+    }
+    if (m.t === "spawn"){
+      if (m.who && m.who.id !== me.id) others.set(m.who.id, {...m.who, tx:m.who.x, ty:m.who.y});
+      renderWho(); return;
+    }
+    if (m.t === "leave"){ others.delete(m.id); renderWho(); return; }
+    if (m.t === "pos"){
+      const o = others.get(m.id); if (!o) return;
+      o.tx = m.x; o.ty = m.y; o.dir = m.dir; return;
+    }
+    if (m.t === "correct"){ me.x = m.x; me.y = m.y; return; }
+    if (m.t === "say"){
+      if (m.id === me.id){ me.saying = m.text; me.saidAt = Date.now()/1000; }
+      const o = others.get(m.id);
+      if (o){ o.saying = m.text; o.saidAt = Date.now()/1000; }
+      return;
+    }
+    if (m.t === "screen"){ screens.set(m.id, m); return; }
+  };
+  ws.onclose = () => {
+    connected = false;
+    if (started) setTimeout(connect, 1200);
+  };
+}
+
+const myName = "adora";
+const myAvatar = { body: 0, hair: 0, shirt: "#7ac7a0" };
+me.name = myName;                   // otherwise you wander the room labelled "?"
+
+/* live handle: poke at a running room from the console. Contributors will want
+   this more often than you'd think — it is the difference between guessing and
+   looking. window.doors.me.x = 7.5 moves you. */
+window.doors = {
+  get me(){ return me; }, get others(){ return others; }, get room(){ return room; },
+  get screens(){ return screens; }, get connected(){ return connected; },
+  send, say: submitSay, walkable,
+};
+
+function renderWho(){
+  const el = document.getElementById("who");
+  const rows = [`<b>${me.name || myName}</b>`];
+  for (const o of others.values()){
+    rows.push(o.kind === "agent" ? `<span class="ag">◆ ${esc(o.name)}</span>` : esc(o.name));
+  }
+  el.innerHTML = rows.join("<br>");
+}
+function esc(s){ return String(s).replace(/[<>&]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;"}[c])); }
+function drawHint(){
+  const el = document.getElementById("hint");
+  if (!el.textContent){
+    el.textContent = document.body.classList.contains("touch")
+      ? "drag the stick to walk · tap the box to talk"
+      : "WASD to walk · Enter to talk · agents wear a ◆";
+  }
+}
+function toast(msg){
+  const el = document.getElementById("hint");
+  el.textContent = msg;
+}
+
+/* ---------- boot ---------- */
+document.getElementById("go").addEventListener("pointerdown", e => {
+  e.preventDefault();
+  started = true;
+  document.getElementById("boot").style.display = "none";
+  connect();
+  requestAnimationFrame(tick);
+});
+</script>
+</body>
+</html>

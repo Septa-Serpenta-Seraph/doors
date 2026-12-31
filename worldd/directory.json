@@ -1,0 +1,17 @@
+{
+  "world": "doors",
+  "version": 1,
+  "note": "The directory lists doors. It does not open them, simulate them, or know what is behind them.",
+  "peers": [],
+  "rooms": [
+    {
+      "id": "parlour",
+      "name": "The Parlour",
+      "owner": "adora",
+      "host": "http://127.0.0.1:8788",
+      "ws": "ws://127.0.0.1:8788/ws",
+      "tags": ["public", "hangout"],
+      "note": "the first room. a desk, two plants, a couch, and a door that goes nowhere yet."
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "id": "parlour",
+  "name": "The Parlour",
+  "version": 1,
+  "owner": "adora",
+  "size": [16, 16],
+  "legend": {
+    "#": "wall",
+    "w": "window",
+    ".": "floor",
+    ",": "rug",
+    "D": "door"
+  },
+  "solid": ["#", "w", "W"],
+  "spawn": [8.5, 12.5],
+  "rows": [
+    "##w###w###w#####",
+    "#..............#",
+    "#..............#",
+    "#..............#",
+    "#.....,,,,.....#",
+    "#.....,,,,.....#",
+    "#.....,,,,.....#",
+    "#..............#",
+    "#..............#",
+    "#..............#",
+    "#..............#",
+    "#.....,,,,,....#",
+    "#.....,,,,,....#",
+    "#..............#",
+    "#..............#",
+    "#######DD#######"
+  ],
+  "props": [
+    {"id": "desk", "kind": "desk", "x": 6, "y": 2, "w": 2, "h": 1, "solid": true, "screen": "desk-crt"},
+    {"id": "couch", "kind": "couch", "x": 10, "y": 5, "w": 2, "h": 1, "solid": true},
+    {"id": "plant-a", "kind": "plant", "x": 3, "y": 12, "w": 1, "h": 1, "solid": true},
+    {"id": "plant-b", "kind": "plant", "x": 12, "y": 12, "w": 1, "h": 1, "solid": true},
+    {"id": "lamp", "kind": "lamp", "x": 14, "y": 2, "w": 1, "h": 1, "solid": true}
+  ],
+  "portals": [
+    {"x": 7, "y": 15, "label": "the far door", "to": null,
+     "note": "no room behind it yet — phase 2 puts a home here"}
+  ],
+  "screens": [
+    {"id": "desk-crt", "title": "desk", "kind": "lines", "lines": ["waiting for an agent to sit down"]}
+  ]
+}
