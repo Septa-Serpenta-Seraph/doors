@@ -49,22 +49,35 @@ path running; delete them again to go back to vectors.
 
 ## Where a real sheet can come from
 
-1. **A CC0 pack**, converted with `tools/pack_import.py` (planned) — see
-   [Benchmoth's free 8-direction pack](https://benchmoth.itch.io/free-pixel-art-characters-cc0),
-   which already ships frame JSON and a ground point, so the importer is mostly arithmetic.
-2. **A 3D bake.** The industry answer to "can code make sprites": rig a model, then render
-   it in 8 directions with a limited palette and nearest-neighbour sampling. That is how the
-   CC0 packs above were made (Benchmoth Sprite Maker, from CC0 models by Quaternius, KayKit
-   and Kenney). It is the same pipeline as `spritegen.py` with a real model instead of
-   hand-placed rectangles, and it is the one that produces good-looking results.
-3. **A person with Aseprite.** The contract is small on purpose so this is a two-hour job,
-   not a project. Then `tools/pack_import.py` (or by hand) lays it out to the grid above.
+In priority order, per the rules above:
+
+1. **Code.** `tools/spritegen.py` is the house artist and is expected to get better. The next
+   technique for it is in `docs/ART.md`: author each view as a *template* — the sprite written
+   out as readable text in the source, with the palette applied by code — instead of composing
+   sprites from rectangles. Composing from rectangles is what produced a duck-shaped profile.
+2. **A person with Aseprite.** The contract is small on purpose so this is a two-hour job, not
+   a project. Lu and Zar already do this well. Hand it the legends in `docs/ART.md` and the
+   grid above and it drops in.
+3. **A CC0 pack**, as an interim placeholder, converted with `tools/pack_import.py` (planned) —
+   for example [Benchmoth's free 8-direction pack](https://benchmoth.itch.io/free-pixel-art-characters-cc0),
+   which is CC0, is a render of hand-made 3D models (so rule 1 is satisfied), and already ships
+   per-frame JSON with a ground point, so the importer is mostly arithmetic. Its theme is
+   fantasy adventuring, which is why it is a placeholder and not the plan.
 
 ## Rules for anything that lands here
 
-- CC0 or CC-BY with attribution recorded in this file, or our own work. No "free for
-  personal use" — this repo is MIT and public.
-- No image-generating AI for the art. Renders of hand-made 3D models are fine, and are
-  what the CC0 packs above are.
-- Keep the direction order and the anchor. A sheet that is beautiful but faces the wrong
-  way is a bug, not art.
+**These are Adora's rules and they are not negotiable in this repo.**
+
+1. **No AI-generated art.** Not for sprites, not for tiles, not for the wood frame around a
+   button. Renders of hand-made 3D models are fine — that is a camera, not a generator — but
+   nothing drawn by an image model. If art needs to exist and no human made it, the answer is
+   the code path below, not a prompt.
+2. **Prefer code.** `tools/spritegen.py` is the house artist: art that is a *program* can be
+   re-run, tuned, reviewed in a diff, and regenerated for every direction and frame when one
+   number changes. Any hand-drawn sheet is welcome, but "can this be generated instead?" is the
+   first question.
+3. **Free and open source, or ours.** CC0 or CC-BY with attribution recorded in this file.
+   No "free for personal use", no paid commercial licences, no asset of unclear provenance.
+   This repo is MIT and public.
+4. **Keep the direction order and the anchor.** A sheet that is beautiful but faces the wrong
+   way is a bug, not art.
