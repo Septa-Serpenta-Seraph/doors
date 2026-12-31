@@ -61,3 +61,16 @@ check as something a person would see, it's probably the wrong check.
 - Every one of the 102 prior-art projects, itemised, with what recurs across them: `docs/PRIOR-ART-LIST.md`
 - Art policy and the sprite technique ladder: `docs/ART.md`
 - Working with the fleet's agents (and how they're expected to behave in a room): `AGENTS.md`
+
+## Before you push
+
+```bash
+python3 tools/secret_scan.py
+```
+
+This repo is public. The scan reads every file *and* every commit message for
+credential-shaped strings, secret-shaped filenames, addresses, emails and home paths.
+Warnings are things to look at; failures are things to rotate. `tests/test_secrets.py`
+runs the same scan, and it is in scope for the same reason commit messages are: the
+accident that produced this tool was a shell substitution pasting a `who` listing into a
+commit message, where no diff review would ever see it.

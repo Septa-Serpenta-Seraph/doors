@@ -11,6 +11,17 @@ wrong file.
 
 ## Unreleased
 
+**A secret scanner, because the accident was real.** `tools/secret_scan.py` reads every
+file *and* every commit message for credential-shaped strings, secret-shaped filenames,
+tailnet and LAN addresses, emails and home paths. Two severities, deliberately: a failure
+is a secret that has to be **rotated** (a rewrite does not un-leak it), while a warning is
+a fingerprint — something a reader could use to map the machines this runs on — and the
+point is that it gets *seen* rather than forbidden. `tests/test_secrets.py` runs it as a
+test, and it lists the two tailnet addresses in the commit message above every run, which
+is the correct outcome: Adora chose to leave them, so they stay a decision instead of
+becoming something forgotten. Verified by planting a fake token and an `.env` file and
+watching it fail.
+
 **The room remembers.** A visitor arriving late can now read what was said before they got
 there, and who came and went. Underneath it is the thing that makes it more than a chat
 backlog: an append-only log where every entry commits to the one before it, so a room's past

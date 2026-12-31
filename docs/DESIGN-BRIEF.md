@@ -34,7 +34,7 @@ This is not a from-scratch project. The substrate is built.
 | Piece | Where | What it gives us |
 |---|---|---|
 | A real mesh | tailnet: `narusya`, `lumi`, `shell`, `shellmobile`, `discordbot` | Federation's transport already works. No new infra, no ports forwarded, no cloud. |
-| Realtime server muscle | `/home/adora/quetzalcoatl` (FastAPI + WS, Electron + Capacitor clients) | Proof the house can ship sockets and clients on both desktop and Android. |
+| Realtime server muscle | `~/quetzalcoatl` (FastAPI + WS, Electron + Capacitor clients) | Proof the house can ship sockets and clients on both desktop and Android. |
 | A token'd bridge pattern | `narusya-phone-bridge` (HTTP+WS over tailnet, bearer token) | The exact auth shape an agent uses to enter a room. |
 | Sprite habits | emoji V2 set (214), expression catalog, `klanTex()`-style procedural art | The visual language is already in our hands, in code. |
 | A renderer I have written | `tyler-doom-bday` raycaster | Not reusable as-is, but I have already paid the tuition on canvas, sprites, integer bounds, mobile input. |
