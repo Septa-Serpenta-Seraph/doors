@@ -847,13 +847,18 @@ function tick(){
 }
 const keys = Object.create(null);
 const KEYMAP = { w:"w", a:"a", s:"s", d:"d", arrowup:"w", arrowdown:"s", arrowleft:"a", arrowright:"d" };
+const isTyping = el => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 addEventListener("keydown", e => {
+  // Never steal a keystroke from a text field. Without this, w/a/s/d are swallowed by
+  // preventDefault() and simply cannot be typed into the chat, while every other letter
+  // works - which is exactly the bug it looks like. Modifier combos are the browser's too.
+  if (isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = KEYMAP[e.key.toLowerCase()];
   if (k){ keys[k] = true; e.preventDefault(); }
 });
 addEventListener("keyup", e => {
   const k = KEYMAP[e.key.toLowerCase()];
-  if (k) keys[k] = false;
+  if (k) keys[k] = false;    // always release, even if focus changed mid-press
 });
 
 /* ---------- touch stick ---------- */
@@ -886,6 +891,9 @@ function submitSay(){
 }
 document.getElementById("send").addEventListener("click", submitSay);
 sayEl.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); submitSay(); } });
+// if focus lands in the chat while a movement key is held, drop the key - otherwise
+// you keep drifting with the caret blinking, which feels like the room is fighting you
+sayEl.addEventListener("focus", () => { for (const k in keys) keys[k] = false; });
 
 /* ---------- network ---------- */
 function send(o){ if (ws && ws.readyState === 1){ try { ws.send(JSON.stringify(o)); } catch(e){} } }
