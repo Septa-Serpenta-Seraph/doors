@@ -110,10 +110,24 @@ function toScreen(x, y){
 }
 
 /* ---------- palettes ---------- */
-const FLOOR = ["#37344f", "#3d3a57"];
-const RUG   = ["#573449", "#613a50"];
-const WALLTOP = "#4a4668", WALLFACE = "#2a2540", WALLEDGE = "rgba(0,0,0,.30)";
-const LIT = "rgba(240,217,138,.20)";        // a caught edge, so surfaces read as solid
+const FL = {                            // floorboards: two plank tones, alternating
+  a: ["#4a3e52", "#514459"], b: ["#40354a", "#463a50"],
+  line: "rgba(0,0,0,.22)", edge: "rgba(255,255,255,.04)",
+};
+const RUG = { a: "#5b3450", b: "#673b57", weave: "rgba(240,217,138,.09)",
+              border: "rgba(240,217,138,.30)" };
+const WALLTOP = "#4f4a70", WALLFACE = "#2b2641", WALLEDGE = "rgba(0,0,0,.30)";
+const WALLTOP_LIT = "#585280";
+const LIT = "rgba(240,217,138,.22)";     // a caught edge, so surfaces read as solid
+const BASEBOARD = "#1e1930";
+const AO = "rgba(0,0,0,.30)";            // contact shadow at the foot of a wall
+
+/* deterministic per-tile jitter, so a floor is not graph paper */
+function jitter(x, y, salt){
+  let h = (x * 73856093) ^ (y * 19349663) ^ ((salt || 0) * 83492791);
+  h = (h ^ (h >>> 13)) * 1274126177;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+}
 
 function diamond(sx, sy, fill, lift){
   ctx.beginPath();
@@ -128,114 +142,275 @@ function diamond(sx, sy, fill, lift){
 /* ---------- terrain ---------- */
 function drawTerrain(){
   const [w, h] = room.size;
-  const items = [];
+  const floors = [], solids = [];
   for (let y = 0; y < h; y++){
     for (let x = 0; x < w; x++){
       const ch = room.rows[y][x];
-      const d = x + y;
-      items.push({ d, kind:"tile", x, y, ch });
+      (SOLID.has(ch) ? solids : floors).push({ x, y, ch });
     }
   }
-  for (const p of (room.props || [])) items.push({ d: p.x + p.y + 0.5, kind:"prop", p });
-  for (const o of others.values()) items.push({ d: Math.floor(o.x) + Math.floor(o.y) + 0.02, kind:"who", o });
-  items.push({ d: Math.floor(me.x) + Math.floor(me.y) + 0.03, kind:"who", o: {...me, isMe:true} });
+  /* THE GROUND GOES DOWN FIRST. A floor tile cannot occlude anything standing on
+     it, so sorting floors in with characters is exactly what eats a walker's feet:
+     the tile in front of you is one depth step closer and lands on top of them. */
+  for (const f of floors) drawFloor(f.x, f.y, f.ch);
+  drawLight();
+
+  const items = solids.map(s => ({ d: s.x + s.y, kind: "wall", s }));
+  for (const p of (room.props || []))
+    items.push({ d: (p.x + (p.w||1) - 1) + (p.y + (p.h||1) - 1) + 0.5, kind: "prop", p });
+  for (const o of others.values()) items.push({ d: o.x + o.y + 0.01, kind: "who", o });
+  items.push({ d: me.x + me.y + 0.02, kind: "who", o: {...me, isMe: true} });
   items.sort((a, b) => a.d - b.d);
   for (const it of items){
-    if (it.kind === "tile") drawTile(it.x, it.y, it.ch);
+    if (it.kind === "wall") drawWall(it.s.x, it.s.y, it.s.ch);
     else if (it.kind === "prop") drawProp(it.p);
     else drawWho(it.o);
   }
+  drawVignette();
 }
 
-function drawTile(x, y, ch){
+/* floorboards and rug. Every tone wobbles per tile, because a room made of a single
+   flat colour reads as a placeholder no matter how good the geometry is. */
+function drawFloor(x, y, ch){
   const [sx, sy] = toScreen(x, y);
-  if (sx < -TW || sx > VW + TW || sy < -TH*2 || sy > VH + TH*2) return;
-  if (SOLID.has(ch)){
-    diamond(sx, sy - WALLH, WALLTOP);                       // top face
-    // front faces: left and right
-    ctx.fillStyle = WALLFACE;
-    ctx.beginPath();
-    ctx.moveTo(sx - TW/2, sy - WALLH);
-    ctx.lineTo(sx, sy + TH/2 - WALLH);
-    ctx.lineTo(sx, sy + TH/2);
-    ctx.lineTo(sx - TW/2, sy);
-    ctx.closePath(); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(sx + TW/2, sy - WALLH);
-    ctx.lineTo(sx, sy + TH/2 - WALLH);
-    ctx.lineTo(sx, sy + TH/2);
-    ctx.lineTo(sx + TW/2, sy);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = WALLEDGE; ctx.lineWidth = 1;
-    ctx.stroke();
-    ctx.strokeStyle = LIT; ctx.lineWidth = 1.5;               // lit top edge
-    ctx.beginPath();
-    ctx.moveTo(sx - TW/2, sy - WALLH);
-    ctx.lineTo(sx, sy - WALLH + TH/2);
-    ctx.lineTo(sx + TW/2, sy - WALLH);
-    ctx.stroke();
-    if (ch === "w"){                                        // a window in the face
-      ctx.fillStyle = "rgba(140,190,235,.5)";
+  if (sx < -TW || sx > VW + TW || sy < -TH || sy > VH + TH) return;
+  if (ch === ","){
+    diamond(sx, sy, (x + y) % 2 ? RUG.a : RUG.b);
+    ctx.strokeStyle = RUG.weave; ctx.lineWidth = 1;
+    for (let i = 1; i < 4; i++){                       // woven cross-hatch
+      const f = i / 4;
       ctx.beginPath();
-      ctx.moveTo(sx - TW/2 + 8, sy - WALLH + 12);
-      ctx.lineTo(sx - 6, sy + TH/2 - WALLH + 8);
-      ctx.lineTo(sx - 6, sy + TH/2 - 6);
-      ctx.lineTo(sx - TW/2 + 8, sy - 4);
-      ctx.closePath(); ctx.fill();
+      ctx.moveTo(sx - 32*f, sy + (f - 1) * 16); ctx.lineTo(sx + 32*(1-f), sy + f*16);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(sx + 32*f, sy + (f - 1) * 16); ctx.lineTo(sx - 32*(1-f), sy + f*16);
+      ctx.stroke();
     }
+    /* the border belongs to the RUG, not to each tile: only an edge that faces
+       something other than rug gets a line, or a ten-tile rug becomes a grid */
+    const rug = (a, b) => {
+      if (a < 0 || b < 0 || a >= room.size[0] || b >= room.size[1]) return false;
+      return room.rows[b][a] === ",";
+    };
+    ctx.strokeStyle = RUG.border; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    if (!rug(x + 1, y)){ ctx.moveTo(sx + 32, sy); ctx.lineTo(sx, sy + 16); }
+    if (!rug(x - 1, y)){ ctx.moveTo(sx - 32, sy); ctx.lineTo(sx, sy - 16); }
+    if (!rug(x, y + 1)){ ctx.moveTo(sx, sy + 16); ctx.lineTo(sx - 32, sy); }
+    if (!rug(x, y - 1)){ ctx.moveTo(sx, sy - 16); ctx.lineTo(sx + 32, sy); }
+    ctx.stroke();
     return;
   }
-  diamond(sx, sy, (x + y) % 2 ? FLOOR[0] : FLOOR[1]);
-  if (ch === ",") diamond(sx, sy, (x + y) % 2 ? RUG[0] : RUG[1]);
-  if (ch === "D"){
-    diamond(sx, sy, "#5a4030");
-    ctx.strokeStyle = "rgba(240,217,138,.5)"; ctx.lineWidth = 1.5;
-    diamond(sx, sy, "rgba(0,0,0,0)");
+  const tone = (x + y) % 2 ? FL.a : FL.b;
+  diamond(sx, sy, jitter(x, y, 1) > 0.5 ? tone[0] : tone[1]);
+  ctx.strokeStyle = FL.line; ctx.lineWidth = 1;        // plank seams, along +x
+  for (const f of [0.25, 0.5, 0.75]){
+    ctx.beginPath();
+    ctx.moveTo(sx - 32*f, sy + (f - 1) * 16);
+    ctx.lineTo(sx + 32*(1-f), sy + f*16);
     ctx.stroke();
   }
-  // subtle grid so movement reads
-  ctx.strokeStyle = "rgba(0,0,0,.14)"; ctx.lineWidth = 1;
+  ctx.strokeStyle = FL.edge;                           // a lit leading edge
   ctx.beginPath();
-  ctx.moveTo(sx, sy - TH/2); ctx.lineTo(sx + TW/2, sy);
-  ctx.lineTo(sx, sy + TH/2); ctx.lineTo(sx - TW/2, sy);
-  ctx.closePath(); ctx.stroke();
+  ctx.moveTo(sx - TW/2, sy); ctx.lineTo(sx, sy + TH/2);
+  ctx.lineTo(sx + TW/2, sy);
+  ctx.stroke();
+  if (ch === "D"){                                     // the door that goes nowhere yet
+    diamond(sx, sy, "#6a4a34");
+    ctx.strokeStyle = "rgba(240,217,138,.55)"; ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy - TH/2 + 3); ctx.lineTo(sx + TW/2 - 5, sy);
+    ctx.lineTo(sx, sy + TH/2 - 3); ctx.lineTo(sx - TW/2 + 5, sy);
+    ctx.closePath(); ctx.stroke();
+  }
+}
+
+function drawWall(x, y, ch){
+  const [sx, sy] = toScreen(x, y);
+  if (sx < -TW || sx > VW + TW || sy < -TH*2 || sy > VH + TH*2) return;
+  diamond(sx, sy - WALLH, WALLTOP);
+  ctx.strokeStyle = LIT; ctx.lineWidth = 1.5;                  // lit top edge
+  ctx.beginPath();
+  ctx.moveTo(sx - TW/2, sy - WALLH);
+  ctx.lineTo(sx, sy - WALLH + TH/2);
+  ctx.lineTo(sx + TW/2, sy - WALLH);
+  ctx.stroke();
+
+  const face = dx => {
+    const[left, up] = dx < 0 ? [-TW/2, 0] : [TW/2, 0];
+    ctx.fillStyle = WALLFACE;
+    ctx.beginPath();
+    ctx.moveTo(sx + dx, sy - WALLH);
+    ctx.lineTo(sx, sy + TH/2 - WALLH);
+    ctx.lineTo(sx, sy + TH/2);
+    ctx.lineTo(sx + dx, sy);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.05)";                   // upper third catches light
+    ctx.beginPath();
+    ctx.moveTo(sx + dx, sy - WALLH);
+    ctx.lineTo(sx, sy + TH/2 - WALLH);
+    ctx.lineTo(sx, sy + TH/2 - WALLH + WALLH * 0.34);
+    ctx.lineTo(sx + dx, sy - WALLH + WALLH * 0.34);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = BASEBOARD;                                 // skirting board
+    ctx.beginPath();
+    ctx.moveTo(sx + dx, sy - 7);
+    ctx.lineTo(sx, sy + TH/2 - 7);
+    ctx.lineTo(sx, sy + TH/2);
+    ctx.lineTo(sx + dx, sy);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = AO;                                        // contact shadow
+    ctx.beginPath();
+    ctx.moveTo(sx + dx, sy - 2);
+    ctx.lineTo(sx, sy + TH/2 - 2);
+    ctx.lineTo(sx, sy + TH/2 + 3);
+    ctx.lineTo(sx + dx, sy + 3);
+    ctx.closePath(); ctx.fill();
+  };
+  face(-TW/2); face(TW/2);
+
+  if (ch === "w"){                                             // a pane, and its glow
+    ctx.fillStyle = "rgba(152,202,242,.58)";
+    ctx.beginPath();
+    ctx.moveTo(sx - TW/2 + 9, sy - WALLH + 11);
+    ctx.lineTo(sx - 7, sy + TH/2 - WALLH + 9);
+    ctx.lineTo(sx - 7, sy + TH/2 - 10);
+    ctx.lineTo(sx - TW/2 + 9, sy - 6);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(240,217,138,.38)"; ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+}
+
+/* light on the floor, laid down before anything stands in it */
+function drawLight(){
+  const [w, h] = room.size;
+  for (let y = 0; y < h; y++){
+    for (let x = 0; x < w; x++){
+      if (room.rows[y][x] !== "w") continue;                    // daylight through a window
+      const [sx, sy] = toScreen(x, y);
+      const g = ctx.createLinearGradient(sx, sy, sx - 70, sy + 170);
+      g.addColorStop(0, "rgba(255,236,184,.17)");
+      g.addColorStop(1, "rgba(255,236,184,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(sx - TW/2 + 8, sy + 2);
+      ctx.lineTo(sx - 4, sy + 2);
+      ctx.lineTo(sx - 70, sy + 168);
+      ctx.lineTo(sx - 168, sy + 168);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+  for (const p of (room.props || [])){
+    if (p.kind !== "lamp") continue;                            // lamplight pooling
+    const [sx, sy] = toScreen(p.x, p.y);
+    const g = ctx.createRadialGradient(sx, sy - 4, 8, sx, sy - 4, 158);
+    g.addColorStop(0, "rgba(255,226,150,.34)");
+    g.addColorStop(0.45, "rgba(255,226,150,.13)");
+    g.addColorStop(1, "rgba(255,226,150,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(sx, sy - 4, 158, 82, 0, 0, 6.29); ctx.fill();
+  }
+}
+
+let vignette = null;
+function drawVignette(){
+  if (!vignette || vignette.w !== VW || vignette.h !== VH){
+    const g = ctx.createRadialGradient(VW/2, VH*0.45, Math.min(VW,VH)*0.24,
+                                       VW/2, VH*0.5, Math.max(VW,VH)*0.80);
+    g.addColorStop(0, "rgba(0,0,0,0)");
+    g.addColorStop(1, "rgba(0,0,0,.34)");
+    vignette = { w: VW, h: VH, g };
+  }
+  ctx.fillStyle = vignette.g;
+  ctx.fillRect(0, 0, VW, VH);
 }
 
 /* ---------- props ---------- */
+function shadowAt(sx, sy, rx, ry){
+  ctx.fillStyle = "rgba(0,0,0,.30)";
+  ctx.beginPath(); ctx.ellipse(sx, sy + 2, rx, ry || rx * 0.5, 0, 0, 6.29); ctx.fill();
+}
+
+/* everything is drawn as an isometric box: a lit top diamond and two shaded faces.
+   It costs a few more lines than a rectangle and it is the difference between
+   furniture and a sticker. */
+function isoBox(sx, sy, halfW, halfH, hgt, top, face){
+  ctx.fillStyle = face;
+  ctx.beginPath();
+  ctx.moveTo(sx - halfW, sy - hgt); ctx.lineTo(sx, sy - hgt + halfH);
+  ctx.lineTo(sx, sy + halfH); ctx.lineTo(sx - halfW, sy);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(0,0,0,.16)";
+  ctx.beginPath();
+  ctx.moveTo(sx + halfW, sy - hgt); ctx.lineTo(sx, sy - hgt + halfH);
+  ctx.lineTo(sx, sy + halfH); ctx.lineTo(sx + halfW, sy);
+  ctx.closePath(); ctx.fill();
+  diamond(sx, sy - hgt, top);
+  ctx.strokeStyle = "rgba(255,231,180,.22)"; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(sx - halfW, sy - hgt); ctx.lineTo(sx, sy - hgt - halfH);
+  ctx.lineTo(sx + halfW, sy - hgt);
+  ctx.stroke();
+}
+
 function drawProp(p){
   const [sx, sy] = toScreen(p.x, p.y);
-  if (sx < -160 || sx > VW + 160 || sy < -200 || sy > VH + 200) return;
+  if (sx < -260 || sx > VW + 260 || sy < -260 || sy > VH + 260) return;
   if (p.kind === "desk"){
-    const w = TW * 0.95, h = 26;
-    ctx.fillStyle = "#4a3527";
-    ctx.beginPath();
-    ctx.moveTo(sx - w/2, sy - 12); ctx.lineTo(sx, sy - 12 + TH/2);
-    ctx.lineTo(sx + w/2, sy - 12); ctx.lineTo(sx, sy - 12 - TH/2);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#3a281d";
-    ctx.fillRect(sx - w/2, sy - 12 + TH/2 - 18, w, 18);
+    shadowAt(sx, sy, 34, 17);
+    isoBox(sx, sy, 31, 14, 27, "#8a5f36", "#5c3d24");
+    ctx.strokeStyle = "rgba(0,0,0,.30)"; ctx.lineWidth = 1;
+    ctx.strokeRect(sx - 24, sy - 2, 16, 9);            // a drawer, on the near face
+    ctx.strokeRect(sx - 24, sy - 14, 16, 9);
     drawScreen(p);
   } else if (p.kind === "couch"){
-    ctx.fillStyle = "#3f3357";
-    ctx.beginPath();
-    ctx.moveTo(sx - 30, sy - 8); ctx.lineTo(sx, sy - 8 + TH/2);
-    ctx.lineTo(sx + 30, sy - 8); ctx.lineTo(sx, sy - 8 - TH/2);
+    shadowAt(sx, sy, 30, 15);
+    isoBox(sx, sy, 27, 13, 13, "#4a3d66", "#332b4a");
+    ctx.fillStyle = "#57487a";                          // two cushions
+    diamond(sx - 14, sy - 15, "rgba(255,255,255,.06)");
+    diamond(sx + 14, sy - 15, "rgba(255,255,255,.06)");
+    ctx.fillStyle = "#41355f";
+    ctx.beginPath();                                    // a back to lean on
+    ctx.moveTo(sx - 27, sy - 13); ctx.lineTo(sx, sy - 13 - 13);
+    ctx.lineTo(sx + 27, sy - 13); ctx.lineTo(sx + 27, sy - 25);
+    ctx.lineTo(sx, sy - 25 - 13); ctx.lineTo(sx - 27, sy - 25);
     ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#302748"; ctx.fillRect(sx - 30, sy - 8 + TH/2 - 20, 60, 20);
   } else if (p.kind === "plant"){
-    ctx.strokeStyle = "#4f7a52"; ctx.lineWidth = 3;
+    shadowAt(sx, sy, 11, 5.5);
+    ctx.strokeStyle = "#4f7a52"; ctx.lineWidth = 3; ctx.lineCap = "round";
     for (let i = -2; i <= 2; i++){
-      ctx.beginPath(); ctx.moveTo(sx, sy - 4);
-      ctx.quadraticCurveTo(sx + i*9, sy - 26, sx + i*15, sy - 38); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(sx, sy - 8);
+      ctx.quadraticCurveTo(sx + i*9, sy - 28, sx + i*16, sy - 40); ctx.stroke();
     }
-    ctx.fillStyle = "#5a4030"; ctx.fillRect(sx - 9, sy - 8, 18, 12);
+    ctx.strokeStyle = "#61945f"; ctx.lineWidth = 2;
+    for (let i = -1; i <= 1; i++){
+      ctx.beginPath(); ctx.moveTo(sx, sy - 10);
+      ctx.quadraticCurveTo(sx + i*13, sy - 30, sx + i*22, sy - 32); ctx.stroke();
+    }
+    isoBox(sx, sy, 10, 5, 0, "#7a5236", "#5c3d28");     // terracotta pot
+    ctx.fillStyle = "#8a6242";
+    ctx.beginPath();
+    ctx.moveTo(sx - 10, sy - 12); ctx.lineTo(sx, sy - 7);
+    ctx.lineTo(sx + 10, sy - 12); ctx.lineTo(sx, sy - 17);
+    ctx.closePath(); ctx.fill();
   } else if (p.kind === "lamp"){
+    shadowAt(sx, sy, 12, 6);
     ctx.strokeStyle = "#6b6250"; ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(sx, sy - 2); ctx.lineTo(sx, sy - 44); ctx.stroke();
-    const g = ctx.createRadialGradient(sx, sy - 48, 2, sx, sy - 48, 30);
-    g.addColorStop(0, "rgba(255,226,150,.55)"); g.addColorStop(1, "rgba(255,226,150,0)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy - 48, 30, 0, 6.29); ctx.fill();
-    ctx.fillStyle = "#f0d98a"; ctx.beginPath(); ctx.arc(sx, sy - 48, 6, 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(sx, sy - 2); ctx.lineTo(sx, sy - 52); ctx.stroke();
+    ctx.fillStyle = "#2a2438";                          // a foot, so it stands
+    ctx.beginPath(); ctx.ellipse(sx, sy - 2, 9, 4.5, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#f3dfa2";                          // the shade
+    ctx.beginPath();
+    ctx.moveTo(sx - 13, sy - 50); ctx.lineTo(sx + 13, sy - 50);
+    ctx.lineTo(sx + 8, sy - 64); ctx.lineTo(sx - 8, sy - 64);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(255,238,170,.85)";
+    ctx.beginPath(); ctx.ellipse(sx, sy - 51, 13, 5, 0, 0, 6.29); ctx.fill();
+    const g = ctx.createRadialGradient(sx, sy - 52, 2, sx, sy - 52, 26);
+    g.addColorStop(0, "rgba(255,238,170,.60)"); g.addColorStop(1, "rgba(255,238,170,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(sx, sy - 52, 26, 0, 6.29); ctx.fill();
   }
 }
 
@@ -271,23 +446,27 @@ function avatarColors(a){
 function drawWho(o){
   const [sx, sy] = toScreen(o.x, o.y);
   const c = avatarColors(o.avatar || {});
-  const bob = Math.sin((performance.now()/420) + (o.x + o.y)) * (o.moving ? 1.3 : 0.6);
+  const walk = o.moving ? Math.sin(performance.now()/130 + (o.x + o.y)) : 0;
+  const bob = o.moving ? walk * 1.1 : Math.sin(performance.now()/620 + (o.x + o.y)) * 0.7;
   const feet = sy - 2 + bob;              // everything is measured up from the feet,
   const hip  = feet - 14;                 // so the figure stays joined together
   const sho  = feet - 28;
   const head = feet - 37;
 
-  ctx.fillStyle = "rgba(0,0,0,.36)";      // shadow first, so it sits under everything
+  ctx.fillStyle = "rgba(0,0,0,.30)";      // shadow first, so it sits under everything
   ctx.beginPath(); ctx.ellipse(sx, sy + 3, 12, 5.5, 0, 0, 6.29); ctx.fill();
 
-  ctx.fillStyle = "#2b2733";              // legs
-  ctx.fillRect(sx - 6.0, hip, 4.5, 14);
-  ctx.fillRect(sx + 1.5, hip, 4.5, 14);
+  ctx.fillStyle = "#26222e";              // legs, alternating on a walk cycle
+  ctx.fillRect(sx - 6.0 + walk * 2.4, hip, 4.5, 14 - Math.abs(walk) * 1.5);
+  ctx.fillRect(sx + 1.5 - walk * 2.4, hip, 4.5, 14 - Math.abs(walk) * 1.5);
+  ctx.fillStyle = "#1b1822";              // shoes
+  ctx.fillRect(sx - 6.5 + walk * 2.4, feet - 3, 5.5, 3);
+  ctx.fillRect(sx + 1.0 - walk * 2.4, feet - 3, 5.5, 3);
 
-  ctx.strokeStyle = c.shirt;              // arms
+  ctx.strokeStyle = c.shirt;              // arms, swinging against the legs
   ctx.lineWidth = 3; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(sx - 7, sho + 4); ctx.lineTo(sx - 10.5, sho + 15); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(sx + 7, sho + 4); ctx.lineTo(sx + 10.5, sho + 15); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(sx - 7, sho + 4); ctx.lineTo(sx - 10.5 - walk*2.6, sho + 15); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(sx + 7, sho + 4); ctx.lineTo(sx + 10.5 + walk*2.6, sho + 15); ctx.stroke();
 
   ctx.fillStyle = c.shirt;                // body, shoulders touching the neck
   ctx.beginPath();
