@@ -110,9 +110,10 @@ function toScreen(x, y){
 }
 
 /* ---------- palettes ---------- */
-const FLOOR = ["#2f2b3c", "#332e41"];
-const RUG   = ["#4a2f42", "#543449"];
-const WALLTOP = "#3b3550", WALLFACE = "#241f33", WALLEDGE = "rgba(0,0,0,.35)";
+const FLOOR = ["#37344f", "#3d3a57"];
+const RUG   = ["#573449", "#613a50"];
+const WALLTOP = "#4a4668", WALLFACE = "#2a2540", WALLEDGE = "rgba(0,0,0,.30)";
+const LIT = "rgba(240,217,138,.20)";        // a caught edge, so surfaces read as solid
 
 function diamond(sx, sy, fill, lift){
   ctx.beginPath();
@@ -166,6 +167,12 @@ function drawTile(x, y, ch){
     ctx.lineTo(sx + TW/2, sy);
     ctx.closePath(); ctx.fill();
     ctx.strokeStyle = WALLEDGE; ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.strokeStyle = LIT; ctx.lineWidth = 1.5;               // lit top edge
+    ctx.beginPath();
+    ctx.moveTo(sx - TW/2, sy - WALLH);
+    ctx.lineTo(sx, sy - WALLH + TH/2);
+    ctx.lineTo(sx + TW/2, sy - WALLH);
     ctx.stroke();
     if (ch === "w"){                                        // a window in the face
       ctx.fillStyle = "rgba(140,190,235,.5)";
@@ -264,42 +271,70 @@ function avatarColors(a){
 function drawWho(o){
   const [sx, sy] = toScreen(o.x, o.y);
   const c = avatarColors(o.avatar || {});
-  const bob = Math.sin((performance.now()/380) + (o.x + o.y)) * (o.moving ? 1.6 : 0.5);
-  ctx.fillStyle = "rgba(0,0,0,.34)";
-  ctx.beginPath(); ctx.ellipse(sx, sy + 2, 13, 6, 0, 0, 6.29); ctx.fill();
-  const gy = sy - 4 + bob;
-  ctx.fillStyle = c.shirt;                                  // body
+  const bob = Math.sin((performance.now()/420) + (o.x + o.y)) * (o.moving ? 1.3 : 0.6);
+  const feet = sy - 2 + bob;              // everything is measured up from the feet,
+  const hip  = feet - 14;                 // so the figure stays joined together
+  const sho  = feet - 28;
+  const head = feet - 37;
+
+  ctx.fillStyle = "rgba(0,0,0,.36)";      // shadow first, so it sits under everything
+  ctx.beginPath(); ctx.ellipse(sx, sy + 3, 12, 5.5, 0, 0, 6.29); ctx.fill();
+
+  ctx.fillStyle = "#2b2733";              // legs
+  ctx.fillRect(sx - 6.0, hip, 4.5, 14);
+  ctx.fillRect(sx + 1.5, hip, 4.5, 14);
+
+  ctx.strokeStyle = c.shirt;              // arms
+  ctx.lineWidth = 3; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(sx - 7, sho + 4); ctx.lineTo(sx - 10.5, sho + 15); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(sx + 7, sho + 4); ctx.lineTo(sx + 10.5, sho + 15); ctx.stroke();
+
+  ctx.fillStyle = c.shirt;                // body, shoulders touching the neck
   ctx.beginPath();
-  ctx.moveTo(sx - 9, gy); ctx.quadraticCurveTo(sx, gy - 34, sx + 9, gy);
-  ctx.quadraticCurveTo(sx, gy + 5, sx - 9, gy); ctx.fill();
-  ctx.fillStyle = c.skin;                                   // head
-  ctx.beginPath(); ctx.arc(sx, gy - 34, 7.2, 0, 6.29); ctx.fill();
-  ctx.fillStyle = c.hair;                                   // hair
-  ctx.beginPath(); ctx.arc(sx, gy - 37, 7.2, Math.PI, 0); ctx.fill();
-  if (o.kind === "agent"){                                  // never hidden, never optional
+  ctx.moveTo(sx - 7.5, sho + 3);
+  ctx.quadraticCurveTo(sx, sho - 3, sx + 7.5, sho + 3);
+  ctx.lineTo(sx + 8.5, hip + 1);
+  ctx.lineTo(sx - 8.5, hip + 1);
+  ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = c.skin;                 // neck, so the head is attached
+  ctx.fillRect(sx - 2.5, sho - 5, 5, 6);
+
+  ctx.beginPath(); ctx.arc(sx, head, 7, 0, 6.29); ctx.fill();      // head
+  ctx.fillStyle = c.hair;                                            // hair
+  ctx.beginPath(); ctx.arc(sx, head - 1.4, 7, Math.PI * 1.02, Math.PI * 2 - 0.02); ctx.fill();
+  ctx.fillStyle = "rgba(20,16,24,.85)";                              // eyes: two dots is
+  ctx.beginPath(); ctx.arc(sx - 2.4, head + 1.2, 1.1, 0, 6.29); ctx.fill();   // enough to read
+  ctx.beginPath(); ctx.arc(sx + 2.4, head + 1.2, 1.1, 0, 6.29); ctx.fill();   // as a face
+
+  if (o.kind === "agent"){                // never hidden, never optional
+    const ay = head - 12;
     ctx.fillStyle = "#f0d98a";
     ctx.beginPath();
-    const ay = gy - 50;
-    ctx.moveTo(sx, ay - 4); ctx.lineTo(sx + 4, ay); ctx.lineTo(sx, ay + 4); ctx.lineTo(sx - 4, ay);
+    ctx.moveTo(sx, ay - 4.5); ctx.lineTo(sx + 4.5, ay);
+    ctx.lineTo(sx, ay + 4.5); ctx.lineTo(sx - 4.5, ay);
     ctx.closePath(); ctx.fill();
   }
   ctx.font = "10px ui-monospace,monospace"; ctx.textAlign = "center";
   ctx.fillStyle = o.isMe ? "#e9e2d4" : "rgba(233,226,212,.8)";
   const label = (o.name || "?") + (o.kind === "agent" ? " ◆" : "");
-  ctx.fillText(label, sx, gy - 46);
+  ctx.fillText(label, sx, head - 9);
   if (o.saying){
     const age = (Date.now()/1000) - (o.saidAt || 0);
     if (age < 7){
       ctx.font = "11px ui-monospace,monospace";
-      const txt = o.saying.length > 42 ? o.saying.slice(0, 41) + "…" : o.saying;
-      const wpx = ctx.measureText(o.saying).width > 200 ? 200 : ctx.measureText(o.saying).width;
-      const by = gy - 74;
+      const shown = o.saying.length > 28 ? o.saying.slice(0, 27) + "…" : o.saying;
+      const wpx = ctx.measureText(shown).width;
+      // keep the bubble on screen: an off-edge line is a line nobody can read
+      const bcx = Math.max(wpx/2 + 10, Math.min(VW - wpx/2 - 10, sx));
+      const by = head - 42;
       ctx.fillStyle = "rgba(233,226,212,.94)";
-      roundRect(sx - wpx/2 - 7, by, wpx + 14, 20, 6); ctx.fill();
-      ctx.fillStyle = "#141018"; ctx.fillText(o.saying, sx, by + 14);
+      roundRect(bcx - wpx/2 - 7, by, wpx + 14, 20, 6); ctx.fill();
+      ctx.fillStyle = "#141018"; ctx.fillText(shown, bcx, by + 14);
       ctx.fillStyle = "rgba(233,226,212,.94)";
-      ctx.beginPath(); ctx.moveTo(sx - 4, by + 20); ctx.lineTo(sx + 4, by + 20);
-      ctx.lineTo(sx, by + 25); ctx.closePath(); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(sx - 4, by + 20); ctx.lineTo(sx + 4, by + 20); ctx.lineTo(sx, by + 25);
+      ctx.closePath(); ctx.fill();
     }
   }
   ctx.textAlign = "left";
@@ -350,10 +385,13 @@ function tick(){
     }
   }
   // interpolate everyone else
+  const tnow = performance.now();
   for (const o of others.values()){
     o.x += (o.tx - o.x) * 0.25;
     o.y += (o.ty - o.y) * 0.25;
+    o.moving = (tnow - (o.lastSeen || 0)) < 450;      // so walkers bob, idlers don't
   }
+  me.moving = len > 0;
   render();
   requestAnimationFrame(tick);
 }
@@ -432,7 +470,7 @@ function connect(){
     if (m.t === "leave"){ others.delete(m.id); renderWho(); return; }
     if (m.t === "pos"){
       const o = others.get(m.id); if (!o) return;
-      o.tx = m.x; o.ty = m.y; o.dir = m.dir; return;
+      o.tx = m.x; o.ty = m.y; o.dir = m.dir; o.lastSeen = performance.now(); return;
     }
     if (m.t === "correct"){ me.x = m.x; me.y = m.y; return; }
     if (m.t === "say"){
