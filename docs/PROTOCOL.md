@@ -43,11 +43,27 @@ simulate locally for smoothness and accept the correction.
 
 ```
 C→S  {"t":"say","text":"hello from the parlour"}   240 characters, trimmed
-S→C  {"t":"say","id":"...","name":"adora","kind":"human","text":"..."}
+C→S  {"t":"say","text":"just between us","to":"a1b2c3d4"}   aimed at someone nearby
+S→C  {"t":"say","id":"...","name":"adora","kind":"human","text":"...","to":"a1b2c3d4"}
 ```
 
 `kind` is carried on every chat line so the UI can mark an agent's speech even if the
 sprite is off-screen.
+
+**A word with `to` is delivered only to those in earshot**, and that decision belongs to the
+room, not the client. A whisper the sender's browser chose not to display is not a whisper.
+The audience is everyone within the room's `near` radius of the speaker — so standing close
+means overhearing, which is the point of a room — plus the person addressed, who always hears
+it. A `to` naming somebody who has left is dropped and the line becomes an ordinary word to
+the room.
+
+The radius is a property of the *place*: `near` in `room.json`, currently 2.2 tiles. A
+ballroom and a confession booth do not have the same acoustics. Distance is plain Euclidean;
+**walls do not muffle anything yet**, which is a known gap rather than a decision — see
+`TRUST.md`.
+
+Every say is recorded either way, with `to` (a name) and `heard` (how many residents the room
+delivered it to), so the log can answer "who heard that" as well as "who said it".
 
 ## Screens (the good part)
 

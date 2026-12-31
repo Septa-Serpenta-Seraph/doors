@@ -129,6 +129,9 @@ async def main():
         check(len(rows) == 16 and all(len(r) == 16 for r in rows),
               "room grid is 16x16 and every row is full length",
               f"{len(rows)} rows")
+        check(isinstance(room.get("near"), (int, float)) and room["near"] > 0,
+              "the room says how far a voice carries, and it is a property of the place",
+              str(room.get("near")))
 
         # --- a second human sees the first ---
         b = Client("tyler")
@@ -180,6 +183,34 @@ async def main():
         check(_srv.verify_chain() is True, "an untouched log verifies")
         _srv.log[-2]["text"] = "rewritten"
         check(_srv.verify_chain() is False, "an edited log fails to verify", "the rewrite was caught")
+
+        # --- proximity: a word aimed at someone nearby is not heard across the room ---
+        await asyncio.sleep(0.15)
+        await a.send(t="pos", x=7.5, y=10.5, dir=2)
+        await b.send(t="pos", x=8.0, y=10.5, dir=2)
+        away = Client("faraway")
+        await away.open()
+        await away.send(t="pos", x=14.5, y=3.5, dir=2)
+        await asyncio.sleep(0.5)
+
+        await a.send(t="say", text="just between us", to=b.you["id"])
+        heard = await b.wait_for(lambda f: f.get("t") == "say" and "just between" in (f.get("text") or ""))
+        check(heard is not None, "someone standing nearby hears a word aimed at them")
+        check((heard or {}).get("to") == b.you["id"], "the whisper names who it was for")
+        missed = await away.wait_for(lambda f: f.get("t") == "say" and "just between" in (f.get("text") or ""),
+                                     timeout=1.0)
+        check(missed is None, "someone across the room does not hear it at all")
+
+        async with httpx.AsyncClient() as c:
+            lg = (await c.get(BASE + "/log", params={"n": 8}, timeout=5)).json()
+        whisper = [r for r in lg["tail"] if "just between" in (r.get("text") or "")]
+        check(bool(whisper) and whisper[0].get("to") == "tyler",
+              "the room's log records who the whisper was for",
+              json.dumps(whisper[0]) if whisper else "no log entry")
+        check(bool(whisper) and whisper[0].get("heard") == 2,
+              "the log records how many heard it — the speaker and the one addressed",
+              str(whisper[0].get("heard")) if whisper else "no log entry")
+        await away.close()
 
         # --- an agent without an owner token is turned away ---
         rogue = Client("rogue", kind="agent", token="not-the-token")

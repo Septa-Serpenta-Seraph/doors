@@ -54,7 +54,11 @@ owner can throw someone out.
 1. ✔ **The log, and speech history on top of it** — done 2026-12-30. The room keeps an
    append-only log, every entry commits to the one before it, a visitor is handed the recent
    lines on arrival, and an edited log fails to verify. In memory; Phase 2 writes it down.
-2. Proximity — know who is near, and talk to *them*.
+2. ✔ **Proximity** — done 2026-12-30. The room says how far a voice carries (`near`, in the
+   room document, because a ballroom and a confession booth do not have the same acoustics).
+   Standing close shows a chip; tapping it aims your next words at that person, and the
+   *server* delivers them only to those in earshot — including anyone close enough to
+   overhear, which is the point of a room. The log records who it was for and how many heard.
 3. Guest book — the first thing that leaves a mark, and the raw material of the weekly award.
 4. Owner controls — open / key-only / friends-only, kick with a cooldown, a pinned note.
 5. Capacity and instances — a cap, a queue, and a legible answer to "which instance are you

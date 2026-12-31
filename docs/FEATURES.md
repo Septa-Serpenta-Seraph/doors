@@ -38,7 +38,7 @@ Make one room feel like a place rather than a demo.
 
 | Feature | What it is | Came from | State |
 |---|---|---|---|
-| **Proximity awareness** | Knowing who is near you, and talking to *them* rather than to the room | PixelDesk, TinyFloor, Meetropolis | ○ |
+| **Proximity awareness** | Know who is within earshot, and aim a line at one of them; the room delivers it only that far | PixelDesk, TinyFloor, Meetropolis | ✔ |
 | **Speech history** | Walk in late and read the last few lines instead of interrupting | every MMO ever; VMK | ✔ |
 | **The room's log** | An append-only, hash-chained record of what happened, which the history is a view of | nha-mmo's chained tick log | ✔ (in memory) |
 | **Guest book** | A visitor can leave a mark: a name, a line, a when — the raw entry the weekly award is distilled from | VMK's weekly awards, Chirper's social fabric | ○ |

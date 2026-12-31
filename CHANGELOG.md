@@ -11,6 +11,27 @@ wrong file.
 
 ## Unreleased
 
+**You can talk to someone near you, and not to the room.** Standing close to another resident
+puts their name in a row above the input; tapping it aims your next words at them. The room
+delivers those words only to whoever is in earshot — including anyone standing close enough to
+overhear, which is the point of a room — and the *server* makes that decision, not the sender's
+browser. A line a client chose not to display is not a whisper.
+
+How far a voice carries is `near`, in the room document, because it is a property of the place:
+a ballroom and a confession booth do not have the same acoustics. Each say records both who it
+was for and how many heard it, so the log answers "who heard that" as well as "who said it" —
+which is what will make the guest book and the weekly award queries rather than features.
+
+Two bugs the tests caught on the way, both fixed:
+- `renderNear()` hung off the message handlers only, so *walking* toward someone fired no event
+  and their chip never appeared. Proximity depends on where you are, so it now ticks with the
+  frame loop, cheaply, only when the set actually changes.
+- A test patch deleting a fixture's setup line — caught because the suite then failed loudly
+  instead of passing quietly.
+
+Tests are 27/27. Known gap, written into `TRUST.md`: **walls do not muffle anything.** Distance
+is a straight line, so a stone wall between you and a whisper means nothing.
+
 **A secret scanner, because the accident was real.** `tools/secret_scan.py` reads every
 file *and* every commit message for credential-shaped strings, secret-shaped filenames,
 tailnet and LAN addresses, emails and home paths. Two severities, deliberately: a failure

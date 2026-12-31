@@ -17,16 +17,27 @@
   #who .ag { color:#f0d98a; }
   #hint { position:fixed; top:8px; left:8px; font-size:11px; color:rgba(233,226,212,.5);
           max-width:44vw; line-height:1.45; }
-  #lines { position:fixed; left:8px; right:8px; bottom:66px; display:flex; flex-direction:column;
-           gap:2px; font-size:12px; line-height:1.4; pointer-events:none; }
+  #logwrap { position:fixed; left:8px; right:8px; bottom:66px; display:flex; flex-direction:column;
+             gap:6px; pointer-events:none; }
+  #lines { display:flex; flex-direction:column; gap:2px; font-size:12px; line-height:1.4; }
   #lines .l { align-self:flex-start; max-width:86vw; background:rgba(13,11,18,.68);
               border:1px solid rgba(233,226,212,.10); border-radius:7px; padding:3px 7px;
               color:rgba(233,226,212,.88); overflow-wrap:anywhere; }
   #lines .l.old { opacity:.45; }
   #lines .l.sys { background:none; border:none; padding:1px 3px; color:rgba(233,226,212,.40); }
   #lines .l.ag { color:#f0d98a; }
+  #lines .l.quiet { font-style:italic; background:rgba(122,199,160,.10);
+                    border-color:rgba(122,199,160,.28); }
   #lines b { color:var(--accent); font-weight:600; }
-  body.touch #lines { bottom:152px; }      /* clear of the touch stick */
+  #lines i { color:rgba(233,226,212,.55); font-style:normal; }
+  #near { display:flex; gap:6px; overflow-x:auto; pointer-events:auto; }
+  #near:empty { display:none; }
+  #near .chip { pointer-events:auto; background:rgba(233,226,212,.10); color:var(--paper);
+                border:1px solid rgba(233,226,212,.20); border-radius:999px; padding:5px 11px;
+                font:inherit; font-size:12px; white-space:nowrap; }
+  #near .chip.ag { color:#f0d98a; border-color:rgba(240,217,138,.42); }
+  #near .chip.on { background:rgba(122,199,160,.30); border-color:var(--accent); font-weight:600; }
+  body.touch #logwrap { bottom:152px; }    /* clear of the touch stick */
   #bar { position:fixed; left:0; right:0; bottom:0; display:flex; gap:6px; padding:8px;
          background:linear-gradient(180deg,rgba(13,11,18,0),rgba(13,11,18,.92) 40%); }
   #say { flex:1; min-width:0; background:rgba(233,226,212,.07); color:var(--paper);
@@ -55,7 +66,7 @@
 <div id="hint"></div>
 <div id="who"></div>
 <div id="stick"><div id="knob"></div></div>
-<div id="lines"></div>
+<div id="logwrap"><div id="lines"></div><div id="near"></div></div>
 <div id="bar"><input id="say" placeholder="say something…" autocomplete="off" maxlength="240">
   <button id="send">send</button></div>
 <div id="boot">
@@ -854,8 +865,13 @@ function tick(){
   }
   me.moving = len > 0;
   render();
+  // Who is near depends on where *I* am, so this cannot hang off the message handlers
+  // alone: walking toward someone fires no event at all, and their name would never
+  // appear. renderNear() returns immediately unless the set actually changed.
+  if ((frameCount++ & 7) === 0) renderNear();
   requestAnimationFrame(tick);
 }
+let frameCount = 0;
 const keys = Object.create(null);
 const KEYMAP = { w:"w", a:"a", s:"s", d:"d", arrowup:"w", arrowdown:"s", arrowleft:"a", arrowright:"d" };
 const isTyping = el => !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
@@ -897,7 +913,8 @@ function submitSay(){
   const text = sayEl.value.trim();
   if (!text) return;
   sayEl.value = "";
-  send({ t:"say", text });
+  const to = aim || undefined;          // aimed at someone nearby: a whisper, not a broadcast
+  send(to ? { t:"say", text, to } : { t:"say", text });
   me.saying = text; me.saidAt = Date.now()/1000;
 }
 document.getElementById("send").addEventListener("click", submitSay);
@@ -921,13 +938,62 @@ function addLine(html, cls){
   for (const el of linesEl.children) el.classList.add("old");
   d.classList.remove("old");
 }
+function sayLine(name, text, opts){
+  opts = opts || {};
+  const cls = (opts.isAgent ? "ag " : "") + (opts.quiet ? "quiet" : "");
+  const arrow = opts.target ? `<i>→ ${esc(opts.target)}</i> ` : "";
+  addLine(`<b>${esc(name)}</b> ${arrow}${esc(text)}`, cls.trim());
+}
 function renderHistory(list){
   linesEl.innerHTML = "";
   for (const r of (list || [])){
-    if (r.kind === "say") addLine(`<b>${esc(r.name)}</b> ${esc(r.text)}`, r.who === "agent" ? "ag" : "");
+    if (r.kind === "say") sayLine(r.name, r.text,
+        { target: r.to, isAgent: r.who === "agent", quiet: !!r.to });
     else if (r.kind === "join") addLine(`${esc(r.name)} walked in`, "sys");
     else if (r.kind === "leave") addLine(`${esc(r.name)} left`, "sys");
   }
+}
+
+/* ---------- proximity: who is close enough to hear you ----------
+   The radius comes from the room document, so the client and the server agree on what
+   "near" means and neither owns the number — a ballroom and a confession booth do not
+   have the same acoustics.
+
+   Aiming at someone turns your next words into a whisper. The *server* then delivers it
+   only to those in earshot, including whoever is standing close enough to overhear: a
+   line your own browser chose not to display is not a whisper, it is a promise. */
+const nearEl = document.getElementById("near");
+let aim = null;                       // the resident you are talking to, or null for the room
+let nearSig = "";
+function nearby(){
+  const r = (room && room.near) || 2.2, out = [];
+  for (const o of others.values()){
+    const ox = (o.tx === undefined ? o.x : o.tx), oy = (o.ty === undefined ? o.y : o.ty);
+    if (Math.hypot(me.x - ox, me.y - oy) <= r) out.push(o);
+  }
+  return out.slice(0, 6);
+}
+function renderNear(){
+  const list = nearby();
+  if (aim && !others.has(aim)) aim = null;      // they walked off; stop talking to them
+  const sig = list.map(o => o.id + (o.id === aim ? "*" : "")).join(",");
+  if (sig === nearSig) return;                  // this runs every frame; do nothing cheaply
+  nearSig = sig;
+  nearEl.innerHTML = "";
+  for (const o of list){
+    const b = document.createElement("button");
+    b.className = "chip" + (o.id === aim ? " on" : "") + (o.kind === "agent" ? " ag" : "");
+    b.textContent = (o.kind === "agent" ? "◆ " : "") + o.name;
+    b.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      aim = (aim === o.id ? null : o.id);
+      nearSig = "";
+      renderNear();
+    });
+    nearEl.appendChild(b);
+  }
+  const who = aim && others.get(aim);
+  sayEl.placeholder = who ? `say it to ${who.name}…` : "say something…";
 }
 
 /* ---------- network ---------- */
@@ -955,6 +1021,7 @@ function connect(){
       }
       renderHistory(m.history);          // read the room before you interrupt it
       renderWho();
+      renderNear();
       return;
     }
     if (m.t === "spawn"){
@@ -962,25 +1029,28 @@ function connect(){
         others.set(m.who.id, {...m.who, tx:m.who.x, ty:m.who.y});
         addLine(`${esc(m.who.name)} walked in`, "sys");
       }
-      renderWho(); return;
+      renderWho(); renderNear(); return;
     }
     if (m.t === "leave"){
       const gone = others.get(m.id);
-      others.delete(m.id); renderWho();
+      others.delete(m.id); renderWho(); renderNear();
       if (gone) addLine(`${esc(gone.name)} left`, "sys");
       return;
     }
     if (m.t === "pos"){
       const o = others.get(m.id); if (!o) return;
-      o.tx = m.x; o.ty = m.y; o.dir = m.dir; o.lastSeen = performance.now(); return;
+      o.tx = m.x; o.ty = m.y; o.dir = m.dir; o.lastSeen = performance.now();
+      renderNear();                    // someone just walked into earshot, or out of it
+      return;
     }
     if (m.t === "correct"){ me.x = m.x; me.y = m.y; return; }
     if (m.t === "say"){
       if (m.id === me.id){ me.saying = m.text; me.saidAt = Date.now()/1000; }
       const o = others.get(m.id);
       if (o){ o.saying = m.text; o.saidAt = Date.now()/1000; }
-      addLine(`<b>${esc(m.name || (o ? o.name : "someone"))}</b> ${esc(m.text)}`,
-              m.kind === "agent" ? "ag" : "");
+      const target = m.to ? (m.to === me.id ? "you" : ((others.get(m.to) || {}).name || "someone")) : null;
+      sayLine(m.name || (o ? o.name : "someone"), m.text,
+              { target, isAgent: m.kind === "agent", quiet: !!m.to });
       return;
     }
     if (m.t === "screen"){ screens.set(m.id, m); return; }

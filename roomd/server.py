@@ -34,6 +34,7 @@ ROWS: list[str] = ROOM["rows"]
 W, H = ROOM["size"]
 SOLID = set(ROOM["solid"])
 PROPS = ROOM.get("props", [])
+NEAR = float(ROOM.get("near", 2.2))    # how far a voice carries, in tiles
 
 # prop footprints are solid too: you do not walk through the desk
 BLOCKED = set()
@@ -124,12 +125,11 @@ def snap(you: dict | None = None) -> dict:
     return d
 
 
-async def broadcast(msg: dict, skip: str | None = None) -> None:
-    dead = []
+async def send_to_many(rids, msg: dict) -> None:
+    """the one send path. every dead-socket cleanup happens here, once."""
     payload = json.dumps(msg)
-    for rid in list(residents.keys()):
-        if rid == skip:
-            continue
+    dead = []
+    for rid in list(rids):
         sock = sockets.get(rid)
         if sock is None:
             continue
@@ -140,6 +140,26 @@ async def broadcast(msg: dict, skip: str | None = None) -> None:
     for rid in dead:
         residents.pop(rid, None)
         sockets.pop(rid, None)
+
+
+async def broadcast(msg: dict, skip: str | None = None) -> None:
+    await send_to_many([r for r in residents.keys() if r != skip], msg)
+
+
+def near_ids(x: float, y: float) -> list[str]:
+    """Who can hear something said at (x, y)?
+
+    The radius lives in the room document (`near`), because it is a property of the
+    place rather than of the code — a ballroom and a confession booth do not have the
+    same acoustics. Distance is plain Euclidean for now; walls do not muffle anything,
+    which is a known gap rather than a design decision.
+    """
+    r = NEAR
+    out = []
+    for rid, o in residents.items():
+        if (o["x"] - x) ** 2 + (o["y"] - y) ** 2 <= r * r:
+            out.append(rid)
+    return out
 
 
 @app.get("/healthz")
@@ -253,9 +273,25 @@ async def ws_endpoint(ws: WebSocket):
                     continue
                 me["saying"] = text
                 me["said_at"] = time.time()
-                record("say", id=rid, name=me["name"], who=me["kind"], text=text)
-                await broadcast({"t": "say", "id": rid, "name": me["name"],
-                                 "kind": me["kind"], "text": text})
+
+                # A word aimed at someone is delivered only to those standing close
+                # enough to hear it. The server decides that, not the client: a whisper
+                # the sender's browser chose not to display is not a whisper. Whoever is
+                # in earshot overhears it, which is the point of a room.
+                to = str(msg.get("to") or "")[:16] or None
+                if to and to not in residents:
+                    to = None                      # aimed at nobody: it is just a word
+                if to:
+                    audience = near_ids(me["x"], me["y"])
+                    if to not in audience:
+                        audience.append(to)        # the person addressed always hears it
+                else:
+                    audience = list(residents.keys())
+                record("say", id=rid, name=me["name"], who=me["kind"], text=text,
+                       to=(residents.get(to) or {}).get("name") if to else None,
+                       heard=len(audience))
+                await send_to_many(audience, {"t": "say", "id": rid, "name": me["name"],
+                                              "kind": me["kind"], "text": text, "to": to})
 
             elif t == "emote":
                 await broadcast({"t": "emote", "id": rid, "id_": msg.get("id", "wave")})
