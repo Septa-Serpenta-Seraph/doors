@@ -617,6 +617,45 @@ function faceFromDir(d){
        : d === 0 ? "right" : "left";
 }
 
+/* ---- the sprite sheet socket -------------------------------------------------
+   The game looks for client/sprites/characters.png + manifest.json. If they are
+   there, characters are drawn from the sheet. If they are not, the built-in vector
+   figures are used, which is what ships.
+
+   That is deliberate: art arrives on its own schedule, and it should not need a code
+   change. Anything matching the contract in client/sprites/README.md takes over -
+   our generator, a CC0 pack run through tools/pack_import.py, or something Lu paints
+   in Aseprite.
+
+   Contract: one row per variant, columns = dir * (walk+idle) + frame, dir order
+   0=right 2=toward camera 4=left 6=away, anchor = the sprite's foot point. */
+const SHEET = { img: null, meta: null };
+(function loadSheet(){
+  fetch("/client/sprites/manifest.json")
+    .then(r => (r.ok ? r.json() : null))
+    .then(m => {
+      if (!m) return;
+      const im = new Image();
+      im.onload = () => { SHEET.img = im; SHEET.meta = m; };
+      im.src = "/client/sprites/" + (m.image || "characters.png");
+    })
+    .catch(() => {});
+})();
+
+function drawSheetSprite(o, sx, sy, walk){
+  const m = SHEET.meta, [tw, th] = m.tile, sc = m.scale || 2;
+  const walkN = m.walk_frames || 4, idleN = m.idle_frames || 2, per = walkN + idleN;
+  const d = (o.dir === undefined ? 2 : o.dir) % 8;
+  const t = performance.now() / 1000;
+  const col = o.moving
+    ? (Math.floor(t * 10 + o.x + o.y) % walkN)
+    : walkN + (Math.floor(t * 2 + o.x) % idleN);
+  const variant = ((o.avatar && (o.avatar.body || 0) + (o.avatar.hair || 0)) || 0) % (m.variants || 1);
+  const sxSrc = (d * per + col) * tw, sySrc = variant * th;
+  const ax = (m.anchor ? m.anchor[0] : tw / 2) * sc, ay = (m.anchor ? m.anchor[1] : th) * sc;
+  ctx.drawImage(SHEET.img, sxSrc, sySrc, tw, th, sx - ax, sy - ay, tw * sc, th * sc);
+}
+
 function drawWho(o){
   const [sx, sy] = toScreen(o.x, o.y);
   const c = avatarColors(o.avatar || {});
@@ -628,8 +667,12 @@ function drawWho(o){
   const feet = sy - 2 + bob;              // everything is measured up from the feet,
   const hip  = feet - 14;                 // so the figure stays joined together
   const sho  = feet - 28;
-  const head = feet - 37;
+  let head = feet - 37;
 
+  if (SHEET.img && SHEET.meta){
+    drawSheetSprite(o, sx, sy, walk);          // a real sprite pack, if one is installed
+    head = sy - (SHEET.meta.tile[1] * (SHEET.meta.scale || 2)) + 6;
+  } else {
   ctx.fillStyle = "rgba(0,0,0,.30)";      // shadow first, so it sits under everything
   ctx.beginPath();
   ctx.ellipse(sx, sy + 3, side ? 9.5 : 12, 5.5, 0, 0, 6.29); ctx.fill();
@@ -705,6 +748,7 @@ function drawWho(o){
     ctx.beginPath(); ctx.arc(sx + 2.4, head + 1.2, 1.1, 0, 6.29); ctx.fill();
     ctx.fillStyle = "rgba(130,80,80,.5)";
     ctx.fillRect(sx - 1.5, head + 4.3, 3, 1);
+  }
   }
 
   if (o.kind === "agent"){                // never hidden, never optional

@@ -1,0 +1,50 @@
+{
+  "image": "reference-characters.png",
+  "tile": [
+    24,
+    32
+  ],
+  "scale": 2,
+  "walk_frames": 4,
+  "idle_frames": 2,
+  "anchor": [
+    12,
+    30
+  ],
+  "columns": "dir * 6 + frame (frames 0-3 walk, 4-5 idle)",
+  "directions": "0 right, 2 toward camera, 4 left, 6 away",
+  "variants": [
+    {
+      "row": 0,
+      "name": "adora",
+      "skin": "#c98f6b",
+      "hair": "#1d1a22",
+      "shirt": "#7ac7a0",
+      "style": "short"
+    },
+    {
+      "row": 1,
+      "name": "plum",
+      "skin": "#e0b090",
+      "hair": "#5a3a20",
+      "shirt": "#8f7ae0",
+      "style": "long"
+    },
+    {
+      "row": 2,
+      "name": "brass",
+      "skin": "#8d5a3b",
+      "hair": "#c9a227",
+      "shirt": "#e0b45a",
+      "style": "short"
+    },
+    {
+      "row": 3,
+      "name": "river",
+      "skin": "#f0ceb4",
+      "hair": "#a93f3f",
+      "shirt": "#5f96c8",
+      "style": "long"
+    }
+  ]
+}
