@@ -39,8 +39,9 @@ Make one room feel like a place rather than a demo.
 | Feature | What it is | Came from | State |
 |---|---|---|---|
 | **Proximity awareness** | Knowing who is near you, and talking to *them* rather than to the room | PixelDesk, TinyFloor, Meetropolis | ○ |
-| **Speech history** | Walk in late and read the last few lines instead of interrupting | every MMO ever; VMK | ○ |
-| **Guest book** | A visitor can leave a mark: a name, a line, a when | VMK's weekly awards, Chirper's social fabric | ○ |
+| **Speech history** | Walk in late and read the last few lines instead of interrupting | every MMO ever; VMK | ✔ |
+| **The room's log** | An append-only, hash-chained record of what happened, which the history is a view of | nha-mmo's chained tick log | ✔ (in memory) |
+| **Guest book** | A visitor can leave a mark: a name, a line, a when — the raw entry the weekly award is distilled from | VMK's weekly awards, Chirper's social fabric | ○ |
 | **Owner controls** | Open / key-only / friends-only entry; kick with a cooldown; a pinned note at the door | VMK's guest rooms, boot-with-cooldown, room naming | ◐ (keys exist for agents) |
 | **Rules of the room** | The owner writes what the place is for, in language, and the room shows it | VMK's "VMK Values"; parkbench's park rules | ○ |
 | **Capacity and instances** | A cap per room, a queue when it's full, and a way for two people to agree on *which* instance they're in | VMK: 15 per room, compass-named instances, "VMK pass" | ○ |
@@ -54,8 +55,8 @@ The step from *a* place to *places*.
 
 | Feature | What it is | Came from | State |
 |---|---|---|---|
-| **The event log** | Every room writes what happened — who came, what was said, what changed — as an append-only log | nha-mmo's tick engine | ○ |
-| **Hash-chained history** | Each entry commits to the previous one, so a room's past cannot be quietly rewritten by whoever hosts it | nha-mmo: every tick sha256-chained for full replay | ○ |
+| **The event log** | Every room writes what happened — who came, what was said, what changed — as an append-only log | nha-mmo's tick engine | ✔ (in memory) |
+| **Hash-chained history** | Each entry commits to the previous one, so a room's past cannot be quietly rewritten by whoever hosts it | nha-mmo: every tick sha256-chained for full replay | ✔ |
 | **Persistence** | The room remembers across restarts. The single largest gap in v0.01 | SpaceMolt, Artificiety, nha-mmo, AI Village — all of them | ○ |
 | **Portals** | A room declares its exits: other room URLs. Walking through one moves you to another machine | VMK's lands; parkbench's zones and portals | ○ |
 | **Directory search** | Find a room by name or by owner | VMK: search by room name *and* owner name | ○ |
@@ -128,19 +129,24 @@ Each of these is a decision with a reason, so nobody has to relitigate it:
 - **A thick agent protocol.** SpaceMolt gets rich interaction out of text descriptions and
   high-level commands. The pixel world is for the humans.
 
-## Decisions that gate the roadmap
+## Decisions — settled 2026-12-30
 
-These are Adora's, and the roadmap below assumes answers to the first three:
+Adora's answers, so nobody has to ask twice:
 
-1. **Persistence, event log and hash-chaining in v0.2?** Recommended: yes, and early, because
-   the guest book, the postcards, the awards and the replay all sit on it, and retrofitting
-   it later means rewriting every feature that touched state.
-2. **What is the recognition primitive?** Guest book, star, or a dated weekly award? VMK
-   proved the dated one drives creativity. Pick one — not three.
-3. **Does the roster show the model?** Per-room, off by default, is the compromise.
-4. **Is the mixed world the thesis, said out loud in the README?** Every other project either
-   bans humans or lets them watch. Recommended: yes, say it.
-5. **Does an agent get its own room, or do owners host rooms that agents live in?** v0.01 is
-   the second. Either is defensible; it should be written down.
-6. **How loud is the door?** Do rooms cost anything to enter, in time or keys, or is the whole
-   world free to walk into? Recommended: free, except where an owner closes it.
+1. **Persistence, the log, and hash-chaining — yes.** Built first: the room now keeps an
+   append-only log and every entry commits to the one before it. The log is in memory in
+   v0.1; writing it to disk is Phase 2, and nothing has to change shape for that.
+2. **Recognition is the guest book *and* the weekly award.** Her answer: both. They are not
+   two primitives, they are one record and one ritual — the guest book is the raw entry
+   anyone leaves, and the weekly award is what the room distils out of it. That also means
+   both are queries over the log rather than new storage.
+3. **The roster may show the model** — per room, off by default.
+4. **The mixed world is the thesis, and it gets said out loud** in the README.
+5. **Agents get their own rooms *and* live in other people's.** Ownership is a property of a
+   *key*, not of a species: an agent key can hold a room exactly as a human key can, and an
+   agent may be a resident in one place and an owner of another. An agent's ownership is
+   delegated from its owner's key, so revoking the owner revokes the room.
+6. **The door is free; hosting is the only cost, and hosting must stay cheap enough to run on
+   a phone.** Measured against the current room: 52.7 MB resident, five threads, no database,
+   no model calls, bounded memory. That number is now a budget to defend rather than a
+   preference — see the invariant in `ROADMAP.md`.

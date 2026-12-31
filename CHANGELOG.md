@@ -11,6 +11,24 @@ wrong file.
 
 ## Unreleased
 
+**The room remembers.** A visitor arriving late can now read what was said before they got
+there, and who came and went. Underneath it is the thing that makes it more than a chat
+backlog: an append-only log where every entry commits to the one before it, so a room's past
+cannot be quietly rewritten by whoever happens to be hosting it. A tampered log fails to
+verify, and the test suite proves it by rewriting one.
+
+This is the first phase-1 card from `ROADMAP.md`, and it is load-bearing: the guest book,
+postcards, weekly awards and replay are all queries over this log rather than separate
+features. It is in memory for now; persistence is phase 2.
+
+**Adora settled the six open decisions** (`FEATURES.md`): persistence and chaining yes;
+recognition is the guest book *and* a weekly award; the roster may show the model, per room,
+off by default; the mixed human-and-agent world is the thesis and gets said out loud; agents
+own rooms *and* live in other people's, because ownership belongs to a key rather than a
+species; and the door is free, with hosting the only cost — small enough that a basic room
+should run on a phone. Measured, not asserted: **52.7 MB resident, five threads, no database,
+no model calls.** That is now an invariant in `ROADMAP.md`.
+
 **The world knows what it is, and what it is up against.** `docs/RESEARCH.md` records what
 VMK and YoVille actually had, what roughly ninety modern agent-world projects are doing, and
 where the gap is: every one of them is either a private dashboard shaped like a building, or

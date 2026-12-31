@@ -12,6 +12,7 @@ Env:  DOORS_AGENT_TOKEN   token an agent must present to enter as kind="agent"
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import pathlib
@@ -59,6 +60,55 @@ sockets: dict[str, WebSocket] = {}     # kept apart: residents must stay JSON-se
 screens: dict[str, dict] = {}
 _lock = asyncio.Lock()
 
+# ---------------------------------------------------------------------------
+# the log — the room's memory, and later the room's proof
+#
+# Append-only, and every entry commits to the one before it: each record carries
+# the hash of its predecessor and a hash of itself, so a room's past cannot be
+# quietly rewritten by whoever happens to be hosting it. nha-mmo does exactly
+# this to every simulation tick; it costs almost nothing and it is the difference
+# between history and hearsay.
+#
+# RAM is bounded on purpose. Adora's constraint: a basic room must stay cheap
+# enough to host on a phone, so there is no database, no LLM call, and no
+# unbounded growth. Persistence writes this to a file; the file is the archive.
+# ---------------------------------------------------------------------------
+log: list[dict] = []
+LOG_LIMIT = 600           # in memory; the durable log on disk may grow without bound
+HISTORY = 60              # how much of the log a new arrival is handed
+
+
+def _hash(rec: dict) -> str:
+    body = {k: v for k, v in rec.items() if k != "hash"}
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def record(kind: str, **fields) -> dict:
+    """one thing happened. append it, chained to what came before."""
+    rec = {"seq": (log[-1]["seq"] + 1) if log else 1, "t": time.time(), "kind": kind, **fields}
+    rec["prev"] = log[-1]["hash"] if log else "0" * 64
+    rec["hash"] = _hash(rec)
+    log.append(rec)
+    if len(log) > LOG_LIMIT:
+        del log[:len(log) - LOG_LIMIT]      # the chain inside the window stays intact
+    return rec
+
+
+def verify_chain(records: list[dict] | None = None) -> bool:
+    """true if every entry still commits to the one before it"""
+    recs = records if records is not None else log
+    prev = recs[0]["prev"] if recs else "0" * 64
+    for r in recs:
+        if r["prev"] != prev or _hash(r) != r["hash"]:
+            return False
+        prev = r["hash"]
+    return True
+
+
+def history() -> list[dict]:
+    """the part of the log a person would read: who came, who left, who spoke"""
+    return [r for r in log[-HISTORY:] if r["kind"] in ("join", "leave", "say")]
+
 
 def snap(you: dict | None = None) -> dict:
     d = {
@@ -66,6 +116,7 @@ def snap(you: dict | None = None) -> dict:
         "room": ROOM,
         "residents": list(residents.values()),
         "screens": list(screens.values()),
+        "history": history(),          # so you can read the room before you interrupt it
         "server_time": time.time(),
     }
     if you:
@@ -99,6 +150,23 @@ async def healthz():
 @app.get("/api/room")
 async def api_room():
     return JSONResponse(ROOM)
+
+
+@app.get("/log")
+async def api_log(n: int = 200, verify: int = 0):
+    """The room's memory, and the means to check it hasn't been edited.
+
+    A host that rewrites its own history has to re-hash every entry from the point
+    of the edit onward, and anyone holding an earlier copy can prove it. That is the
+    whole point of chaining: federation needs two hosts to be able to agree on the
+    past without trusting each other.
+    """
+    n = max(1, min(int(n), LOG_LIMIT))
+    body = {"room": ROOM["id"], "count": len(log), "tail": log[-n:]}
+    if verify:
+        body["chain_ok"] = verify_chain()
+        body["head"] = log[0]["hash"] if log else None
+    return JSONResponse(body)
 
 
 @app.get("/")
@@ -145,6 +213,10 @@ async def ws_endpoint(ws: WebSocket):
         }
         sockets[rid] = ws
     await ws.send_text(json.dumps(snap({"id": rid, "x": sx, "y": sy})))
+    # logged after the snapshot, so an arrival reads what happened *before* them.
+    # `who` not `kind`: `kind` is the record's own type and must not be shadowed
+    # by the speaker's, or every entry loses its type and the history filter empties.
+    record("join", id=rid, name=residents[rid]["name"], who=kind)
     await broadcast({"t": "spawn", "id": rid, "who": residents[rid]}, skip=rid)
 
     last_pos = 0.0
@@ -181,6 +253,7 @@ async def ws_endpoint(ws: WebSocket):
                     continue
                 me["saying"] = text
                 me["said_at"] = time.time()
+                record("say", id=rid, name=me["name"], who=me["kind"], text=text)
                 await broadcast({"t": "say", "id": rid, "name": me["name"],
                                  "kind": me["kind"], "text": text})
 
@@ -196,14 +269,18 @@ async def ws_endpoint(ws: WebSocket):
                                 "kind": msg.get("kind", "lines"),
                                 "title": str(msg.get("title", ""))[:60],
                                 "lines": lines}
+                record("screen", id=rid, screen=sid, title=screens[sid]["title"])
                 await broadcast({"t": "screen", **screens[sid]})
 
     except WebSocketDisconnect:
         pass
     finally:
+        leaving = residents.get(rid)
         async with _lock:
             residents.pop(rid, None)
             sockets.pop(rid, None)
             for sid in [s for s, v in screens.items() if v["owner"] == rid]:
                 screens.pop(sid, None)
+        if leaving:
+            record("leave", id=rid, name=leaving["name"], who=leaving["kind"])
         await broadcast({"t": "leave", "id": rid})

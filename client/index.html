@@ -17,6 +17,16 @@
   #who .ag { color:#f0d98a; }
   #hint { position:fixed; top:8px; left:8px; font-size:11px; color:rgba(233,226,212,.5);
           max-width:44vw; line-height:1.45; }
+  #lines { position:fixed; left:8px; right:8px; bottom:66px; display:flex; flex-direction:column;
+           gap:2px; font-size:12px; line-height:1.4; pointer-events:none; }
+  #lines .l { align-self:flex-start; max-width:86vw; background:rgba(13,11,18,.68);
+              border:1px solid rgba(233,226,212,.10); border-radius:7px; padding:3px 7px;
+              color:rgba(233,226,212,.88); overflow-wrap:anywhere; }
+  #lines .l.old { opacity:.45; }
+  #lines .l.sys { background:none; border:none; padding:1px 3px; color:rgba(233,226,212,.40); }
+  #lines .l.ag { color:#f0d98a; }
+  #lines b { color:var(--accent); font-weight:600; }
+  body.touch #lines { bottom:152px; }      /* clear of the touch stick */
   #bar { position:fixed; left:0; right:0; bottom:0; display:flex; gap:6px; padding:8px;
          background:linear-gradient(180deg,rgba(13,11,18,0),rgba(13,11,18,.92) 40%); }
   #say { flex:1; min-width:0; background:rgba(233,226,212,.07); color:var(--paper);
@@ -45,6 +55,7 @@
 <div id="hint"></div>
 <div id="who"></div>
 <div id="stick"><div id="knob"></div></div>
+<div id="lines"></div>
 <div id="bar"><input id="say" placeholder="say something…" autocomplete="off" maxlength="240">
   <button id="send">send</button></div>
 <div id="boot">
@@ -895,6 +906,30 @@ sayEl.addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefaul
 // you keep drifting with the caret blinking, which feels like the room is fighting you
 sayEl.addEventListener("focus", () => { for (const k in keys) keys[k] = false; });
 
+/* ---------- the room's log ----------
+   Speech used to exist only as a bubble over a head, so anything said before you
+   arrived was simply gone. Now the room hands you its recent history when you walk
+   in, and every line anyone says lands here too. It is the first thing in doors that
+   *remembers*, and it is why the server keeps an append-only log. */
+const linesEl = document.getElementById("lines");
+function addLine(html, cls){
+  const d = document.createElement("div");
+  d.className = "l " + (cls || "");
+  d.innerHTML = html;
+  linesEl.appendChild(d);
+  while (linesEl.children.length > 6) linesEl.removeChild(linesEl.firstChild);
+  for (const el of linesEl.children) el.classList.add("old");
+  d.classList.remove("old");
+}
+function renderHistory(list){
+  linesEl.innerHTML = "";
+  for (const r of (list || [])){
+    if (r.kind === "say") addLine(`<b>${esc(r.name)}</b> ${esc(r.text)}`, r.who === "agent" ? "ag" : "");
+    else if (r.kind === "join") addLine(`${esc(r.name)} walked in`, "sys");
+    else if (r.kind === "leave") addLine(`${esc(r.name)} left`, "sys");
+  }
+}
+
 /* ---------- network ---------- */
 function send(o){ if (ws && ws.readyState === 1){ try { ws.send(JSON.stringify(o)); } catch(e){} } }
 
@@ -918,14 +953,23 @@ function connect(){
         if (me.id && r.id === me.id){ me.x = r.x; me.y = r.y; continue; }
         others.set(r.id, {...r, tx:r.x, ty:r.y, saying:r.saying, saidAt:r.said_at});
       }
+      renderHistory(m.history);          // read the room before you interrupt it
       renderWho();
       return;
     }
     if (m.t === "spawn"){
-      if (m.who && m.who.id !== me.id) others.set(m.who.id, {...m.who, tx:m.who.x, ty:m.who.y});
+      if (m.who && m.who.id !== me.id){
+        others.set(m.who.id, {...m.who, tx:m.who.x, ty:m.who.y});
+        addLine(`${esc(m.who.name)} walked in`, "sys");
+      }
       renderWho(); return;
     }
-    if (m.t === "leave"){ others.delete(m.id); renderWho(); return; }
+    if (m.t === "leave"){
+      const gone = others.get(m.id);
+      others.delete(m.id); renderWho();
+      if (gone) addLine(`${esc(gone.name)} left`, "sys");
+      return;
+    }
     if (m.t === "pos"){
       const o = others.get(m.id); if (!o) return;
       o.tx = m.x; o.ty = m.y; o.dir = m.dir; o.lastSeen = performance.now(); return;
@@ -935,6 +979,8 @@ function connect(){
       if (m.id === me.id){ me.saying = m.text; me.saidAt = Date.now()/1000; }
       const o = others.get(m.id);
       if (o){ o.saying = m.text; o.saidAt = Date.now()/1000; }
+      addLine(`<b>${esc(m.name || (o ? o.name : "someone"))}</b> ${esc(m.text)}`,
+              m.kind === "agent" ? "ag" : "");
       return;
     }
     if (m.t === "screen"){ screens.set(m.id, m); return; }

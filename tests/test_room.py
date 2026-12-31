@@ -154,6 +154,33 @@ async def main():
         said = await b.wait_for(lambda f: f.get("t") == "say" and "hello from" in (f.get("text") or ""))
         check(said is not None, "a chat line reaches the other client")
 
+        # --- the room remembers ---
+        late = Client("vesper")
+        latefirst = await late.open()
+        hist = (latefirst.get("history") or [])
+        check(any(r.get("kind") == "say" and "hello from" in (r.get("text") or "") for r in hist),
+              "someone arriving later can read what was said before they arrived",
+              f"{len(hist)} lines of history")
+        check(any(r.get("kind") == "join" for r in hist),
+              "the history says who came and went, not only what was said",
+              str([r.get("kind") for r in hist]))
+        await late.close()
+
+        async with httpx.AsyncClient() as c:
+            lg = (await c.get(BASE + "/log", params={"n": 500, "verify": 1}, timeout=5)).json()
+        check(lg.get("chain_ok") is True, "the room's log verifies end to end",
+              f"{lg.get('count')} entries")
+        check(len(lg.get("tail") or []) >= 4, "the log is readable at /log for anyone")
+
+        # the guarantee behind the previous check: a rewritten past does not verify
+        sys.path.insert(0, str(ROOT))
+        import roomd.server as _srv
+        _srv.record("say", id="x", name="t", who="human", text="honest")
+        _srv.record("say", id="x", name="t", who="human", text="also honest")
+        check(_srv.verify_chain() is True, "an untouched log verifies")
+        _srv.log[-2]["text"] = "rewritten"
+        check(_srv.verify_chain() is False, "an edited log fails to verify", "the rewrite was caught")
+
         # --- an agent without an owner token is turned away ---
         rogue = Client("rogue", kind="agent", token="not-the-token")
         denial = await rogue.open()

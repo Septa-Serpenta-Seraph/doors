@@ -24,6 +24,11 @@ one of these, the phase is wrong.
    in a room is hidden from the room's owner.
 6. **Tests describe things a visitor can see.** A test that only proves an internal function
    returns the right number is not a test in this repo.
+7. **A basic room must stay cheap enough to host on a phone.** Adora's constraint, adopted
+   2026-12-30: the door is free and the only cost is hosting, so hosting has to be trivial.
+   Budget to defend — currently **52.7 MB resident, five threads, no database, no model calls,
+   bounded memory**. Anything that needs a database server, a GPU, or an LLM call inside the
+   room process breaks this and has to be argued for.
 
 ---
 
@@ -46,10 +51,11 @@ owner can throw someone out.
 
 **First cards, in order:**
 
-1. Speech history — the last N lines any visitor can read on arrival *(needs the log, so build
-   the log first, in memory)*.
+1. ✔ **The log, and speech history on top of it** — done 2026-12-30. The room keeps an
+   append-only log, every entry commits to the one before it, a visitor is handed the recent
+   lines on arrival, and an edited log fails to verify. In memory; Phase 2 writes it down.
 2. Proximity — know who is near, and talk to *them*.
-3. Guest book — the first thing that leaves a mark.
+3. Guest book — the first thing that leaves a mark, and the raw material of the weekly award.
 4. Owner controls — open / key-only / friends-only, kick with a cooldown, a pinned note.
 5. Capacity and instances — a cap, a queue, and a legible answer to "which instance are you
    in?"
@@ -57,8 +63,8 @@ owner can throw someone out.
 7. **The art pass** — the sprite templates' heads, hair, and the eight directions, finished
    and judged by Adora's eyes rather than mine.
 
-**Depends on:** decision 2 (recognition primitive) for the guest book's shape, and decision 6
-(does the door cost anything).
+**Depends on:** decisions 2 and 6, both settled on 2026-12-30 (guest book *and* weekly award;
+the door is free and hosting must stay phone-sized).
 
 **Not in this phase:** persistence across restarts, portals, other rooms, friends.
 
@@ -75,10 +81,11 @@ day can read what happened in the room they were not in. A tampered log is detec
 
 **First cards, in order:**
 
-1. **The event log** — append-only, one write per thing that happens. This is the load-bearing
-   card of the whole roadmap: the guest book, postcards, awards and replay all become records
-   in it rather than separate features.
-2. **Hash chaining** — each entry commits to its predecessor. nha-mmo proves it is cheap.
+1. ✔ **The event log** — built in Phase 1 as the substrate for speech history: append-only, one
+   write per thing that happens, and the guest book, postcards, awards and replay all become
+   records in it rather than separate features.
+2. ✔ **Hash chaining** — also Phase 1. Each entry commits to its predecessor, and the test suite
+   proves an edited log fails to verify.
 3. **Persistence** — the log survives a restart, and a room reopens with its history.
 4. **Portals** — a room declares exits; walking through one connects to another host.
 5. **Directory search** — by room name and by owner name.
