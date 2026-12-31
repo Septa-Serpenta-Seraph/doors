@@ -90,8 +90,14 @@ player would actually notice. It is the definition of "working" for this repo.
 | 6 | one public door, with the trust rules enforced |
 
 **v2 and beyond:** a 3D world, and — the part Adora wants most — people in v2 playing v1
-on an in-game computer. Also parked here: the *data forest* idea (a browsable forest of
-everything our agents have ever made), which belongs in v2, not v1.
+on an in-game computer.
+
+The **Data Forest**
+([Septa-Serpenta-Seraph/Data-Forest](https://github.com/Septa-Serpenta-Seraph/Data-Forest),
+started May 2025) is the other half of that: hierarchical data — everything our agents have
+made — as a navigable space rather than a graph you stare at. Think of it this way: **doors is
+the room you stand in; the Forest is what you can see from its window.** They meet in v2. v0.1
+is one room and a desk, and that is the right size for a first evening.
 
 ## Who made this
 
