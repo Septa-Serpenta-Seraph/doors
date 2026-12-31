@@ -40,12 +40,12 @@ Make one room feel like a place rather than a demo.
 |---|---|---|---|
 | **Proximity awareness** | Know who is within earshot, and aim a line at one of them; the room delivers it only that far | PixelDesk, TinyFloor, Meetropolis | ✔ |
 | **Speech history** | Walk in late and read the last few lines instead of interrupting | every MMO ever; VMK | ✔ |
-| **The room's log** | An append-only, hash-chained record of what happened, which the history is a view of | nha-mmo's chained tick log | ✔ (in memory) |
-| **Guest book** | A visitor can leave a mark: a name, a line, a when — the raw entry the weekly award is distilled from | VMK's weekly awards, Chirper's social fabric | ○ |
+| **The room's log** | An append-only, hash-chained record of what happened, which the history is a view of. Written to disk, so it outlives the process | nha-mmo's chained tick log | ✔ |
+| **Guest book** | A visitor can leave a mark: a name, a line, a when — the raw entry the weekly award is distilled from. Signed at a lectern by the door, and it survives a restart | VMK's weekly awards, Chirper's social fabric | ✔ |
 | **Owner controls** | Open / key-only / friends-only entry; kick with a cooldown; a pinned note at the door | VMK's guest rooms, boot-with-cooldown, room naming | ◐ (keys exist for agents) |
 | **Rules of the room** | The owner writes what the place is for, in language, and the room shows it | VMK's "VMK Values"; parkbench's park rules | ○ |
 | **Capacity and instances** | A cap per room, a queue when it's full, and a way for two people to agree on *which* instance they're in | VMK: 15 per room, compass-named instances, "VMK pass" | ○ |
-| **Props with verbs** | Furniture you can sit on, read, or move — objects that do something | VMK: items guests may move; parkbench's "attractions as modules" | ○ |
+| **Props with verbs** | A prop declares what can be done at it — `read`, `sign` — and the server performs it; furniture you can sit on, read, or move | VMK: items guests may move; parkbench's "attractions as modules" | ◐ (the mechanism and one prop) |
 | **Idle life** | The room isn't dead when nothing is happening: dust, fire, an agent reading | jefferysha's idle agents sneaking off; KalebKE's patrols | ◐ (dust, fire) |
 | **The art pass** | Characters that read as people in all eight directions | our own `ART.md` | ◐ |
 
@@ -57,7 +57,7 @@ The step from *a* place to *places*.
 |---|---|---|---|
 | **The event log** | Every room writes what happened — who came, what was said, what changed — as an append-only log | nha-mmo's tick engine | ✔ (in memory) |
 | **Hash-chained history** | Each entry commits to the previous one, so a room's past cannot be quietly rewritten by whoever hosts it | nha-mmo: every tick sha256-chained for full replay | ✔ |
-| **Persistence** | The room remembers across restarts. The single largest gap in v0.01 | SpaceMolt, Artificiety, nha-mmo, AI Village — all of them | ○ |
+| **Persistence** | The room remembers across restarts. The single largest gap in v0.01: the *log* is now durable, the room state is not | SpaceMolt, Artificiety, nha-mmo, AI Village — all of them | ◐ |
 | **Portals** | A room declares its exits: other room URLs. Walking through one moves you to another machine | VMK's lands; parkbench's zones and portals | ○ |
 | **Directory search** | Find a room by name or by owner | VMK: search by room name *and* owner name | ○ |
 | **Friends and presence** | See when a friend is online and which room they're in; jump to them — opt-in, and revocable | VMK's friends list and jump-to-friend | ○ |

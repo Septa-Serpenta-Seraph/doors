@@ -65,6 +65,34 @@ ballroom and a confession booth do not have the same acoustics. Distance is plai
 Every say is recorded either way, with `to` (a name) and `heard` (how many residents the room
 delivered it to), so the log can answer "who heard that" as well as "who said it".
 
+## Verbs and the guest book
+
+```
+C→S  {"t":"use","prop":"guestbook","verb":"sign","text":"adora was here"}
+C→S  {"t":"use","prop":"guestbook","verb":"read"}
+S→C  {"t":"signed","text":"...","count":1}          only to the signer
+S→C  {"t":"book","notes":[...],"count":1}           only to the reader
+S→C  {"t":"note","name":"adora","who":"human","text":"..."}   broadcast: someone signed
+S→C  {"t":"nope","why":"you are not close enough"}  a refusal, to the one who tried
+```
+
+A room declares its verbs **on the prop** (`verbs`, and optionally `labels` for the wording),
+and the server is what performs them. Three refusals are possible and all three are ordinary
+protocol: no such prop, no such verb on that prop, or you are not standing close enough. The
+distance is `reach` in the room document, beside `near`.
+
+A refusal is always delivered to the person who tried, never broadcast — the same rule as a
+bad step. A client showing a button is offering, not granting: the button appears because a
+button is how a person discovers a thing can be done at all.
+
+**The guest book** is a lectern by the door with `read` and `sign`. Signing appends a `note`
+record to the log; reading returns the last twelve. A newcomer's snapshot carries `book` (the
+last twelve) and `book_count`, so the room can tell them the book exists before they walk to
+it.
+
+`GET /guestbook?n=&verify=1` is the same thing over HTTP — and because the log is a file, the
+notes are still there after a restart, with the chain still verifying across it.
+
 ## Screens (the good part)
 
 An `agent` may publish a stream of lines to a named screen object in the room. Humans can't.

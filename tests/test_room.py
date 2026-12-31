@@ -107,12 +107,28 @@ async def main():
         print(f"port {PORT} is busy — stop whatever is on it first")
         return 2
 
-    env = dict(os.environ, DOORS_AGENT_TOKEN=TOKEN, PYTHONPATH=str(ROOT))
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "roomd.server:app",
-         "--host", "127.0.0.1", "--port", str(PORT), "--log-level", "warning"],
-        cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-    )
+    # The suite gets its own state directory, so running the tests never writes into a
+    # real room's guest book, and so the restart check below has something to restart.
+    import tempfile
+    state = tempfile.mkdtemp(prefix="doors-test-")
+    env = dict(os.environ, DOORS_AGENT_TOKEN=TOKEN, PYTHONPATH=str(ROOT),
+               DOORS_STATE_DIR=state)
+
+    def spawn_server():
+        return subprocess.Popen(
+            [sys.executable, "-m", "uvicorn", "roomd.server:app",
+             "--host", "127.0.0.1", "--port", str(PORT), "--log-level", "warning"],
+            cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+
+    def stop_server(p):
+        p.terminate()
+        try:
+            p.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            p.kill()
+
+    proc = spawn_server()
     try:
         health = await wait_for_server()
         check(health.get("ok") is True, "server answers /healthz", json.dumps(health))
@@ -175,7 +191,11 @@ async def main():
               f"{lg.get('count')} entries")
         check(len(lg.get("tail") or []) >= 4, "the log is readable at /log for anyone")
 
-        # the guarantee behind the previous check: a rewritten past does not verify
+        # the guarantee behind the previous check: a rewritten past does not verify.
+        # Pointed at a scratch state directory first, so an import in the test process
+        # cannot append to a real room's log.
+        import tempfile as _tf
+        os.environ.setdefault("DOORS_STATE_DIR", _tf.mkdtemp(prefix="doors-test-scan-"))
         sys.path.insert(0, str(ROOT))
         import roomd.server as _srv
         _srv.record("say", id="x", name="t", who="human", text="honest")
@@ -212,6 +232,56 @@ async def main():
               str(whisper[0].get("heard")) if whisper else "no log entry")
         await away.close()
 
+        # --- the guest book: a visitor leaves the first mark that outlives them ---
+        check(any((p.get("verbs") or []) for p in (room.get("props") or [])),
+              "the room declares what can be done in it, on the prop itself")
+        check(isinstance(room.get("reach"), (int, float)),
+              "the room says how close you must stand to use something", str(room.get("reach")))
+
+        await asyncio.sleep(0.15)
+        await a.send(t="pos", x=10.5, y=13.0, dir=2)       # beside the lectern at (10,14)
+        await asyncio.sleep(0.3)
+        await a.send(t="use", prop="guestbook", verb="sign", text="adora was here, first")
+        signed = await a.wait_for(lambda f: f.get("t") in ("signed", "nope"), timeout=3)
+        check((signed or {}).get("t") == "signed", "you can sign the guest book from beside it",
+              json.dumps(signed))
+        note = await b.wait_for(lambda f: f.get("t") == "note" and "was here" in (f.get("text") or ""))
+        check(note is not None, "everyone in the room sees that the book was signed")
+
+        latecomer = Client("latecomer")
+        lfirst = await latecomer.open()
+        check(((lfirst.get("book_count") or 0) >= 1), "the book was already there when they arrived",
+              json.dumps((lfirst.get("book") or [])[-1:])[:120])
+        check(((lfirst.get("book") or [{}])[-1].get("text", "")).startswith("adora was here"),
+              "and it says what the last visitor wrote")
+        await latecomer.send(t="pos", x=10.5, y=13.0, dir=2)   # you have to be at it to read it
+        await asyncio.sleep(0.3)
+        await latecomer.send(t="use", prop="guestbook", verb="read")
+        book = await latecomer.wait_for(lambda f: f.get("t") == "book", timeout=3)
+        check(book is not None and any("was here" in (n.get("text") or "") for n in (book.get("notes") or [])),
+              "reading the book gives you its lines, not just a count",
+              json.dumps(book)[:120] if book else "no book frame")
+        await latecomer.close()
+
+        # --- and the room refuses what it should refuse ---
+        far_use = Client("meddler")
+        await far_use.open()
+        await far_use.send(t="pos", x=2.5, y=2.5, dir=2)
+        await asyncio.sleep(0.3)
+        await far_use.send(t="use", prop="guestbook", verb="sign", text="signed from across the room")
+        refused = await far_use.wait_for(lambda f: f.get("t") == "nope", timeout=3)
+        check(refused is not None, "you cannot sign the book from across the room",
+              (refused or {}).get("why", "no refusal"))
+        await asyncio.sleep(0.1)
+        await far_use.send(t="pos", x=10.5, y=13.0, dir=2)
+        await asyncio.sleep(0.3)
+        await far_use.send(t="use", prop="guestbook", verb="burn", text="x")
+        refused2 = await far_use.wait_for(lambda f: f.get("t") == "nope" and "burn" in (f.get("why") or ""),
+                                          timeout=3)
+        check(refused2 is not None, "the room refuses a verb the prop does not have",
+              (refused2 or {}).get("why", "no refusal"))
+        await far_use.close()
+
         # --- an agent without an owner token is turned away ---
         rogue = Client("rogue", kind="agent", token="not-the-token")
         denial = await rogue.open()
@@ -246,6 +316,23 @@ async def main():
 
         await b.close()
         await ghost.close()
+
+        # --- the part that makes it a guest book rather than a chat log: it survives ---
+        # Everything is disconnected by now, so restarting the room costs nothing and
+        # answers the only question that matters about a book you sign: is it still there.
+        stop_server(proc)
+        proc = spawn_server()
+        await wait_for_server()
+        async with httpx.AsyncClient() as c:
+            gb = (await c.get(BASE + "/guestbook", params={"n": 10, "verify": 1}, timeout=5)).json()
+        texts = [n.get("text", "") for n in (gb.get("notes") or [])]
+        check(any("was here" in t for t in texts),
+              "the guest book is still there after the room restarts", str(texts)[:120])
+        check(gb.get("chain_ok") is True,
+              "and the chain across the restart still verifies", f"{gb.get('count')} notes")
+        check(len(gb.get("notes") or []) == gb.get("count"),
+              "the endpoint and the count agree about how many lines there are",
+              f"{len(gb.get('notes') or [])} vs {gb.get('count')}")
 
         passed = sum(1 for ok, _, _ in results if ok)
         total = len(results)

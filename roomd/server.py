@@ -35,6 +35,7 @@ W, H = ROOM["size"]
 SOLID = set(ROOM["solid"])
 PROPS = ROOM.get("props", [])
 NEAR = float(ROOM.get("near", 2.2))    # how far a voice carries, in tiles
+REACH = float(ROOM.get("reach", 1.6))  # how close you must stand to touch a prop
 
 # prop footprints are solid too: you do not walk through the desk
 BLOCKED = set()
@@ -52,6 +53,63 @@ def walkable(x: float, y: float) -> bool:
     if ROWS[iy][ix] in SOLID:
         return False
     return (ix, iy) not in BLOCKED
+
+
+def prop_by_id(pid: str) -> dict | None:
+    for p in PROPS:
+        if p.get("id") == pid:
+            return p
+    return None
+
+
+def prop_verbs(p: dict) -> list[dict]:
+    """Normalise a prop's verbs: either bare strings, or {verb,label} pairs."""
+    out = []
+    for v in (p.get("verbs") or []):
+        if isinstance(v, dict) and v.get("verb"):
+            out.append({"verb": v["verb"], "label": v.get("label") or v["verb"]})
+        elif isinstance(v, str):
+            out.append({"verb": v, "label": (p.get("labels") or {}).get(v, v)})
+    return out
+
+
+def within_reach(p: dict, x: float, y: float) -> bool:
+    cx = p["x"] + (p.get("w", 1) - 1) / 2
+    cy = p["y"] + (p.get("h", 1) - 1) / 2
+    return (cx - x) ** 2 + (cy - y) ** 2 <= REACH * REACH
+
+
+async def use_verb(rid: str, me: dict, msg: dict) -> dict:
+    """A room declares what may be done in it, and the server is what does it.
+
+    The verb has to exist on that prop, and you have to be standing at it. A button the
+    client chose to show is not permission — which is the same rule as everywhere else
+    here: the room decides, and the interface only asks.
+    """
+    pid = str(msg.get("prop") or "")[:32]
+    verb = str(msg.get("verb") or "")[:24]
+    p = prop_by_id(pid)
+    if p is None:
+        return {"t": "nope", "why": "there is no such thing here"}
+    if verb not in [v["verb"] for v in prop_verbs(p)]:
+        return {"t": "nope", "why": f"you cannot {verb} the {pid}"}
+    if not within_reach(p, me["x"], me["y"]):
+        return {"t": "nope", "why": "you are not close enough"}
+
+    if pid == "guestbook" and verb == "sign":
+        text = str(msg.get("text") or "")[:120].strip()
+        if not text:
+            return {"t": "nope", "why": "a signed book needs a line in it"}
+        rec = record("note", id=rid, name=me["name"], who=me["kind"], text=text)
+        total = len([r for r in log if r["kind"] == "note"])
+        await broadcast({"t": "note", "name": me["name"], "who": me["kind"],
+                         "text": text, "at": rec["t"], "count": total})
+        return {"t": "signed", "text": text, "count": total}
+
+    if pid == "guestbook" and verb == "read":
+        return {"t": "book", "notes": notes(BOOK), "count": len([r for r in log if r["kind"] == "note"])}
+
+    return {"t": "nope", "why": "nothing happens"}
 
 
 app = FastAPI(title="doors / roomd", version="0.01")
@@ -75,8 +133,12 @@ _lock = asyncio.Lock()
 # unbounded growth. Persistence writes this to a file; the file is the archive.
 # ---------------------------------------------------------------------------
 log: list[dict] = []
-LOG_LIMIT = 600           # in memory; the durable log on disk may grow without bound
+LOG_LIMIT = 600           # in memory; the durable file may grow without bound
 HISTORY = 60              # how much of the log a new arrival is handed
+BOOK = 12                 # how much of the guest book is shown at once
+STATE_DIR = pathlib.Path(os.environ.get("DOORS_STATE_DIR") or (ROOT / "roomd" / "state"))
+LOG_PATH = STATE_DIR / f"{ROOM['id']}.jsonl"
+_disk_ok = True           # a read-only disk degrades to memory; it does not kill the room
 
 
 def _hash(rec: dict) -> str:
@@ -84,14 +146,47 @@ def _hash(rec: dict) -> str:
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _load_log() -> None:
+    """The archive is a file.
+
+    A room that forgets its guests overnight is a demo, not a place, so the guest book
+    forced this early: the first feature with real continuity value could not pass the
+    repository's own test ("does it leave a mark?") while living only in RAM.
+
+    Append-only JSONL, one record per line, no database and no daemon — which is what
+    keeps a room hostable on a phone. The in-memory list stays a bounded *window*; the
+    file is the whole past.
+    """
+    global log
+    if not LOG_PATH.exists():
+        return
+    rows = []
+    for line in LOG_PATH.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            rows.append(json.loads(line))
+        except Exception:
+            continue                # a torn last line is not a reason to forget everything
+    log = rows[-LOG_LIMIT:]
+
+
 def record(kind: str, **fields) -> dict:
-    """one thing happened. append it, chained to what came before."""
+    """one thing happened. append it, chained to what came before, and write it down."""
+    global _disk_ok
     rec = {"seq": (log[-1]["seq"] + 1) if log else 1, "t": time.time(), "kind": kind, **fields}
     rec["prev"] = log[-1]["hash"] if log else "0" * 64
     rec["hash"] = _hash(rec)
     log.append(rec)
     if len(log) > LOG_LIMIT:
         del log[:len(log) - LOG_LIMIT]      # the chain inside the window stays intact
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with LOG_PATH.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, separators=(",", ":")) + "\n")
+    except OSError:
+        _disk_ok = False                    # say so once in /healthz rather than fail loudly
     return rec
 
 
@@ -111,6 +206,14 @@ def history() -> list[dict]:
     return [r for r in log[-HISTORY:] if r["kind"] in ("join", "leave", "say")]
 
 
+def notes(n: int = BOOK) -> list[dict]:
+    """the guest book: what visitors chose to leave behind, oldest first"""
+    return [r for r in log if r["kind"] == "note"][-n:]
+
+
+_load_log()          # a room opens with its past already in the room
+
+
 def snap(you: dict | None = None) -> dict:
     d = {
         "t": "snap",
@@ -118,6 +221,8 @@ def snap(you: dict | None = None) -> dict:
         "residents": list(residents.values()),
         "screens": list(screens.values()),
         "history": history(),          # so you can read the room before you interrupt it
+        "book": notes(),               # and so the guest book is on the wall where it hangs
+        "book_count": len([r for r in log if r["kind"] == "note"]),
         "server_time": time.time(),
     }
     if you:
@@ -164,12 +269,24 @@ def near_ids(x: float, y: float) -> list[str]:
 
 @app.get("/healthz")
 async def healthz():
-    return {"ok": True, "room": ROOM["id"], "residents": len(residents)}
+    return {"ok": True, "room": ROOM["id"], "residents": len(residents),
+            "log": len(log), "disk": _disk_ok}
 
 
 @app.get("/api/room")
 async def api_room():
     return JSONResponse(ROOM)
+
+
+@app.get("/guestbook")
+async def api_guestbook(n: int = BOOK, verify: int = 0):
+    """What visitors left behind. The whole point of a guest book is that it outlives you."""
+    n = max(1, min(int(n), LOG_LIMIT))
+    body = {"room": ROOM["id"], "count": len([r for r in log if r["kind"] == "note"]),
+            "notes": notes(n)}
+    if verify:
+        body["chain_ok"] = verify_chain()
+    return JSONResponse(body)
 
 
 @app.get("/log")
@@ -292,6 +409,9 @@ async def ws_endpoint(ws: WebSocket):
                        heard=len(audience))
                 await send_to_many(audience, {"t": "say", "id": rid, "name": me["name"],
                                               "kind": me["kind"], "text": text, "to": to})
+
+            elif t == "use":
+                await ws.send_text(json.dumps(await use_verb(rid, me, msg)))
 
             elif t == "emote":
                 await broadcast({"t": "emote", "id": rid, "id_": msg.get("id", "wave")})

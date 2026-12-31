@@ -28,10 +28,18 @@
   #lines .l.ag { color:#f0d98a; }
   #lines .l.quiet { font-style:italic; background:rgba(122,199,160,.10);
                     border-color:rgba(122,199,160,.28); }
+  #lines .l.note { background:rgba(240,217,138,.10); border-color:rgba(240,217,138,.32);
+                   color:#f4ead0; }
   #lines b { color:var(--accent); font-weight:600; }
   #lines i { color:rgba(233,226,212,.55); font-style:normal; }
   #near { display:flex; gap:6px; overflow-x:auto; pointer-events:auto; }
   #near:empty { display:none; }
+  #verbs { display:flex; gap:6px; overflow-x:auto; pointer-events:auto; }
+  #verbs:empty { display:none; }
+  #verbs .chip { pointer-events:auto; background:rgba(240,217,138,.14); color:#f0d98a;
+                 border:1px solid rgba(240,217,138,.42); border-radius:8px; padding:5px 11px;
+                 font:inherit; font-size:12px; white-space:nowrap; }
+  #verbs .chip.on { background:rgba(240,217,138,.34); font-weight:600; }
   #near .chip { pointer-events:auto; background:rgba(233,226,212,.10); color:var(--paper);
                 border:1px solid rgba(233,226,212,.20); border-radius:999px; padding:5px 11px;
                 font:inherit; font-size:12px; white-space:nowrap; }
@@ -66,7 +74,7 @@
 <div id="hint"></div>
 <div id="who"></div>
 <div id="stick"><div id="knob"></div></div>
-<div id="logwrap"><div id="lines"></div><div id="near"></div></div>
+<div id="logwrap"><div id="lines"></div><div id="verbs"></div><div id="near"></div></div>
 <div id="bar"><input id="say" placeholder="say something…" autocomplete="off" maxlength="240">
   <button id="send">send</button></div>
 <div id="boot">
@@ -498,6 +506,20 @@ function drawProp(p){
     ctx.lineTo(sx + 27, sy - 13); ctx.lineTo(sx + 27, sy - 25);
     ctx.lineTo(sx, sy - 25 - 13); ctx.lineTo(sx - 27, sy - 25);
     ctx.closePath(); ctx.fill();
+  } else if (p.kind === "lectern"){
+    shadowAt(sx, sy, 12, 6);
+    isoBox(sx, sy, 11, 5, 20, "#7a5236", "#5c3d24");       // a slanted stand
+    ctx.fillStyle = "#f2e8d2";                             // an open book, face up
+    ctx.beginPath();
+    ctx.moveTo(sx - 11, sy - 22); ctx.lineTo(sx, sy - 28);
+    ctx.lineTo(sx + 11, sy - 22); ctx.lineTo(sx, sy - 16);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "rgba(94,66,44,.55)"; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(sx, sy - 28); ctx.lineTo(sx, sy - 16); ctx.stroke();
+    if (verbCount(p)){                                     // something can be done here
+      ctx.fillStyle = "rgba(240,217,138,.85)";
+      ctx.beginPath(); ctx.arc(sx, sy - 34, 2.2, 0, 6.29); ctx.fill();
+    }
   } else if (p.kind === "plant"){
     shadowAt(sx, sy, 11, 5.5);
     ctx.strokeStyle = "#4f7a52"; ctx.lineWidth = 3; ctx.lineCap = "round";
@@ -868,7 +890,7 @@ function tick(){
   // Who is near depends on where *I* am, so this cannot hang off the message handlers
   // alone: walking toward someone fires no event at all, and their name would never
   // appear. renderNear() returns immediately unless the set actually changed.
-  if ((frameCount++ & 7) === 0) renderNear();
+  if ((frameCount++ & 7) === 0) { renderNear(); renderVerbs(); }
   requestAnimationFrame(tick);
 }
 let frameCount = 0;
@@ -913,6 +935,11 @@ function submitSay(){
   const text = sayEl.value.trim();
   if (!text) return;
   sayEl.value = "";
+  if (signing){                         // writing in the book, not talking to the room
+    send({ t:"use", prop: signing, verb:"sign", text });
+    me.saying = text; me.saidAt = Date.now()/1000;
+    return;
+  }
   const to = aim || undefined;          // aimed at someone nearby: a whisper, not a broadcast
   send(to ? { t:"say", text, to } : { t:"say", text });
   me.saying = text; me.saidAt = Date.now()/1000;
@@ -994,6 +1021,57 @@ function renderNear(){
   }
   const who = aim && others.get(aim);
   sayEl.placeholder = who ? `say it to ${who.name}…` : "say something…";
+  updatePlaceholder();
+}
+
+/* ---------- verbs: what can be done here, and only from here ----------
+   A room declares its verbs on its props, and the server refuses any verb you are not
+   standing close enough to use. The button exists because a button is how a person finds
+   out that a thing can be done — it is never what grants permission. */
+const verbsEl = document.getElementById("verbs");
+let signing = null;                    // the prop you are writing in, if any
+let verbSig = "";
+function verbCount(p){ return (p.verbs || []).length; }
+function propsInReach(){
+  const r = (room && room.reach) || 1.6;
+  return ((room && room.props) || []).filter(p => {
+    if (!verbCount(p)) return false;
+    const cx = p.x + ((p.w || 1) - 1) / 2, cy = p.y + ((p.h || 1) - 1) / 2;
+    return Math.hypot(me.x - cx, me.y - cy) <= r;
+  });
+}
+function updatePlaceholder(){
+  const who = aim && others.get(aim);
+  sayEl.placeholder = signing ? "write in the book…"
+                    : who ? `say it to ${who.name}…`
+                    : "say something…";
+}
+function renderVerbs(){
+  const here = propsInReach();
+  if (signing && !here.some(p => p.id === signing)) signing = null;   // you walked away
+  const sig = here.map(p => p.id + ":" + (p.verbs || []).join("+")).join(",") + "|" + (signing || "");
+  if (sig === verbSig) return;
+  verbSig = sig;
+  verbsEl.innerHTML = "";
+  for (const p of here){
+    for (const v of (p.verbs || [])){
+      const verb = (typeof v === "string") ? v : v.verb;
+      const label = (typeof v === "string") ? ((p.labels || {})[verb] || verb) : (v.label || verb);
+      const b = document.createElement("button");
+      b.className = "chip" + ((signing === p.id && verb === "sign") ? " on" : "");
+      b.textContent = label;
+      b.addEventListener("pointerdown", e => { e.preventDefault(); doVerb(p.id, verb); });
+      verbsEl.appendChild(b);
+    }
+  }
+  updatePlaceholder();
+}
+function doVerb(prop, verb){
+  if (verb === "sign"){          // signing reuses the keyboard that is already open
+    signing = prop; aim = null; verbSig = ""; renderVerbs(); renderNear(); sayEl.focus();
+    return;
+  }
+  send({ t: "use", prop, verb });
 }
 
 /* ---------- network ---------- */
@@ -1020,8 +1098,16 @@ function connect(){
         others.set(r.id, {...r, tx:r.x, ty:r.y, saying:r.saying, saidAt:r.said_at});
       }
       renderHistory(m.history);          // read the room before you interrupt it
+      const book = m.book || [], total = m.book_count === undefined ? book.length : m.book_count;
+      if (total)
+        addLine(`<i>the guest book: ${total} line${total === 1 ? "" : "s"}${book.length ? ", last from " : ""}</i>`
+                + (book.length ? `<b>${esc(book[book.length - 1].name)}</b> ${esc(book[book.length - 1].text)}` : ""),
+                "note");
+      else
+        addLine(`<i>the guest book by the door is empty</i>`, "note");
       renderWho();
       renderNear();
+      renderVerbs();
       return;
     }
     if (m.t === "spawn"){
@@ -1051,6 +1137,24 @@ function connect(){
       const target = m.to ? (m.to === me.id ? "you" : ((others.get(m.to) || {}).name || "someone")) : null;
       sayLine(m.name || (o ? o.name : "someone"), m.text,
               { target, isAgent: m.kind === "agent", quiet: !!m.to });
+      return;
+    }
+    if (m.t === "note"){                  // a visitor wrote in the book
+      addLine(`<b>${esc(m.name)}</b> <i>signed the book:</i> ${esc(m.text)}`, "note");
+      return;
+    }
+    if (m.t === "signed"){                // my own line, confirmed by the room rather than by me
+      signing = null; verbSig = ""; renderVerbs();
+      addLine(`<i>you signed the book:</i> ${esc(m.text)}`, "note");
+      return;
+    }
+    if (m.t === "book"){
+      addLine(`<i>the guest book, ${m.count} line${m.count === 1 ? "" : "s"}:</i>`, "note");
+      for (const n of (m.notes || [])) addLine(`<b>${esc(n.name)}</b> ${esc(n.text)}`, "note");
+      return;
+    }
+    if (m.t === "nope"){                  // the room refusing is a thing a person should see
+      addLine(esc(m.why || "that did not work"), "sys");
       return;
     }
     if (m.t === "screen"){ screens.set(m.id, m); return; }

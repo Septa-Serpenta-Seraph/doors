@@ -59,11 +59,20 @@ owner can throw someone out.
    Standing close shows a chip; tapping it aims your next words at that person, and the
    *server* delivers them only to those in earshot — including anyone close enough to
    overhear, which is the point of a room. The log records who it was for and how many heard.
-3. Guest book — the first thing that leaves a mark, and the raw material of the weekly award.
-4. Owner controls — open / key-only / friends-only, kick with a cooldown, a pinned note.
+3. ✔ **Guest book** — done 2026-12-30, and it dragged one card forward with it. A lectern by
+   the door with `read` and `sign`; signing appends a `note` to the log and everyone in the
+   room sees it happen; a newcomer is told the book exists and what the last line says before
+   they walk over to it. Because a book that forgets you is not a book, **the log is now
+   written to disk**: it survives a restart and the chain still verifies across one. The
+   mechanism underneath is generic — a prop declares its verbs, the server performs them, and
+   you must be standing at the thing — which is card 4 arriving with it.
+4. ◐ **Owner controls** — open / key-only / friends-only, kick with a cooldown, a pinned note.
+   (Agent keys can already be revoked by rotating the token; the rest is not built.)
 5. Capacity and instances — a cap, a queue, and a legible answer to "which instance are you
    in?"
-6. Props with verbs — sit, read, move.
+6. ◐ **Props with verbs** — the mechanism landed with the guest book: a prop declares its
+   verbs, the server performs them, and you must be standing at the thing. Sit and move are
+   still to come.
 7. **The art pass** — the sprite templates' heads, hair, and the eight directions, finished
    and judged by Adora's eyes rather than mine.
 

@@ -14,6 +14,7 @@
   "solid": ["#", "w", "W"],
   "spawn": [8.5, 12.5],
   "near": 2.2,
+  "reach": 1.6,
   "rows": [
     "##w###w###w#####",
     "#..............#",
@@ -39,7 +40,11 @@
     {"id": "bookshelf", "kind": "bookshelf", "x": 13, "y": 9, "w": 1, "h": 1, "solid": true},
     {"id": "plant-a", "kind": "plant", "x": 3, "y": 12, "w": 1, "h": 1, "solid": true},
     {"id": "plant-b", "kind": "plant", "x": 12, "y": 12, "w": 1, "h": 1, "solid": true},
-    {"id": "lamp", "kind": "lamp", "x": 14, "y": 2, "w": 1, "h": 1, "solid": true}
+    {"id": "lamp", "kind": "lamp", "x": 14, "y": 2, "w": 1, "h": 1, "solid": true},
+    {"id": "guestbook", "kind": "lectern", "x": 10, "y": 14, "w": 1, "h": 1, "solid": true,
+     "verbs": ["read", "sign"],
+     "labels": {"read": "read the book", "sign": "sign the book"},
+     "note": "the first thing in this room a visitor can leave something in"}
   ],
   "portals": [
     {"x": 7, "y": 15, "label": "the far door", "to": null,

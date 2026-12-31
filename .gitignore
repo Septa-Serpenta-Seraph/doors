@@ -6,3 +6,6 @@ venv/
 .DS_Store
 dist/
 *.log
+
+# a room's durable log lives here: it is the room's own past, not the project's
+roomd/state/

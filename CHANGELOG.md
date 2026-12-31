@@ -11,6 +11,28 @@ wrong file.
 
 ## Unreleased
 
+**A visitor can leave a mark, and it outlives them.** A lectern by the door holds a guest
+book: `read` it, or `sign` it. Signing appends a note to the room's log and everyone present
+sees it happen; a newcomer is told the book exists and what its last line says before they
+even walk over. Your first line is in it — *"the parlour is real now — with love, from the
+fleet."*
+
+Underneath it is a general mechanism, not a special case: **a prop declares its verbs, and the
+server performs them.** You must be standing at the thing, the verb must exist on it, and a
+refusal is delivered to the person who tried rather than broadcast — the same rule as a bad
+step. A button in a client is offering, not granting.
+
+And because a book that forgets you is not a book, **the log is durable now**, one phase early.
+Append-only JSONL in `roomd/state/`, no database and no daemon, loaded at boot: the book and
+everything else the room remembers survives a restart, and the hash chain still verifies
+across one. That is the first half of phase 2's persistence card — what remains is the room
+*state* (where people were, what the screens showed), which is still a stream by design.
+
+Tests are 39/39. The new ones check that a stranger is told what the last visitor wrote, that
+you cannot sign from across the room, that the room refuses a verb the prop does not have, and
+— by actually stopping and restarting the server — that the book is still there afterwards
+with its chain intact.
+
 **You can talk to someone near you, and not to the room.** Standing close to another resident
 puts their name in a row above the input; tapping it aims your next words at them. The room
 delivers those words only to whoever is in earshot — including anyone standing close enough to

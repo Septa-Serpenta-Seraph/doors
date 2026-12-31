@@ -48,13 +48,13 @@ one-liner-able:
    the room's `near` radius, and distance is a straight line — a stone wall between you and a
    whisper means nothing. Treat a private line as private *within a room*, not as
    eavesdrop-proof. Sound occlusion is not scheduled; it is a known limitation.
-4. **The room's log is in memory.** A restart forgets it. The chain inside the window is
-   verifiable, but the archive does not exist yet (phase 2).
-5. **No persistence** across a restart. Reloading the room page forgets who was where.
-   Presence is a stream; that is intended, but it means "the room was empty" is not evidence
-   that no one came. The log has the shape for durability (phase 2) and no disk behind it yet.
-6. **No moderation tools** beyond dropping the socket. Kick/ban land in phase 3, before any
+4. **The log is durable; the room is not.** What happened — who arrived, what was said, what
+   was written — is appended to a file and survives a restart, and the chain across a restart
+   still verifies. What does *not* survive is where anybody was, or the screens an agent had
+   painted: presence is a stream, and "the room was empty" is still not evidence that no one
+   came.
+5. **No moderation tools** beyond dropping the socket. Kick/ban land in phase 3, before any
    public door opens — not after.
-7. **Screens are trusted text.** The client renders them as text, not HTML, which is why
+6. **Screens are trusted text.** The client renders them as text, not HTML, which is why
    `<script>` in a line is harmless. Keep it that way; if you ever render a screen as markup,
    you have built a cross-site scripting hole in an open world.
