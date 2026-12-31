@@ -82,8 +82,10 @@ negotiation.
 There is a curated catalogue of this space, [Awesome Living
 Interfaces](https://github.com/shahtab123/awesome-living-interfaces) (CC0): *"game-inspired
 tools and world UIs where AI agents and apps show up as characters and places, not logs and
-dashboards."* Roughly ninety entries in seven categories. It is the single best map of the
-landscape, and it changes the framing of doors considerably:
+dashboards."* **102 entries in seven categories** — a number I got wrong the first time by
+trusting a stale tally in the document rather than counting, and then got right by parsing the
+file line by line. Every entry is read and classified in **`PRIOR-ART-LIST.md`**. It is the
+single best map of the landscape, and it changes the framing of doors considerably:
 
 **We are not early. We are late, and we are aimed at a gap.**
 
