@@ -55,4 +55,6 @@ check as something a person would see, it's probably the wrong check.
 
 - Wire protocol: `docs/PROTOCOL.md`
 - Trust and labeling rules: `docs/TRUST.md`
+- Prior art — VMK, YoVille, and the modern agent-world genre, and what we take from each: `docs/RESEARCH.md`
+- Art policy and the sprite technique ladder: `docs/ART.md`
 - Working with the fleet's agents (and how they're expected to behave in a room): `AGENTS.md`

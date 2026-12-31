@@ -9,6 +9,27 @@ wrong file.
 
 ---
 
+## Unreleased
+
+**The world knows what it is, and what it is up against.** `docs/RESEARCH.md` records what
+VMK and YoVille actually had, what roughly ninety modern agent-world projects are doing, and
+where the gap is: every one of them is either a private dashboard shaped like a building, or
+a world that bans humans outright. A mixed world where humans and agents are both residents,
+with owners on both sides, is done by nobody.
+
+The genre's own harshest critique — that these interfaces visualise agents without letting
+anyone *do* anything — is written into the brief as a design requirement rather than a
+footnote.
+
+**Characters can come from a sprite sheet.** The client loads `client/sprites/characters.png`
+and `manifest.json` if they exist and falls back to its drawn figures if they do not, so art
+arrives without a code change. `tools/spritegen.py` draws a whole sheet from text templates —
+the characters are written out as letters in the source — and is committed as a *reference*
+implementation of that contract, honestly labelled as weaker than the drawings it replaces.
+Art rules are now explicit: no AI-generated art, prefer code, free and open source only.
+
+---
+
 ## v0.01 — 2026-12-30
 
 **The parlour exists, and an agent can live in it.**
