@@ -3,18 +3,21 @@
 spritegen — the characters, drawn by code.
 
 A sprite sheet should not be a binary blob that only one person can edit. This file
-IS the art: change a number here, re-run it, and all eight directions of every frame
-of every palette change with it. That is why doors has characters and no artist yet.
+IS the art: the characters are written out below as templates - text, one row per
+pixel row - and the palette is applied by code. Change a letter, re-run it, and all
+eight directions of every frame of every variant change with it.
 
 Pixel art rules this generator follows, because they are what make generated art look
 deliberate instead of machine-made:
 
   1. A limited palette. Every colour is derived from three: skin, hair, garment.
      Each gets exactly three tones (shadow, base, light) and nothing in between.
-  2. A one-pixel outline around the whole silhouette. It is the single trick that
-     makes flat shapes read as sprites.
+  2. A one-pixel outline around the whole silhouette, and only the silhouette - the
+     gaps between limbs stay open. See Canvas.outline for why that distinction cost
+     us an evening.
   3. Light from the upper left, always. Highlights on the same side of every part.
-  4. No anti-aliasing, no gradients, no sub-pixel anything.
+  4. No anti-aliasing, no gradients, no sub-pixel anything. Every element an even
+     width, so nothing lands on a half-pixel.
 
     python3 tools/spritegen.py              # writes client/sprites/
     python3 tools/spritegen.py --sheet      # also writes a contact sheet to look at
@@ -38,12 +41,11 @@ FRAMES = WALK + IDLE
 DIRS = 8                      # 0 = screen right, 2 = toward camera, 4 = left, 6 = away
 
 OUTLINE = (23, 19, 31)
-TROUSER = (52, 46, 62)
-TROUSER_D = (38, 33, 46)
-SHOE = (28, 24, 34)
+TROUSER = (68, 60, 84)        # the two tones have to be far enough apart to tell the
+TROUSER_D = (42, 36, 52)      # legs apart in profile, where no gap separates them
+SHOE = (46, 35, 31)           # warm dark, so a boot reads as a boot against a cold leg
 
-# walk cycle: how far each leg swings, and the 1px body bob
-STRIDE = [2, 0, -2, 0]
+# the 1px body bob in the walk cycle (the feet themselves are in boots_front/boots_side)
 BOB = [0, -1, 0, 0]
 IDLE_BOB = [0, -1]
 
@@ -145,120 +147,199 @@ class Canvas:
         return Image.frombytes("RGBA", (self.w, self.h), bytes(self.buf))
 
 
-def draw_front(c, pal, bob, back=False, turn=0):
-    """facing the camera (or away from it). turn shifts the head for the 3/4 views.
+# ---------------------------------------------------------------------------
+# THE TEMPLATES
+#
+# This is the art. Not a composition of rectangles - a drawing, written out one
+# row per pixel row, with letters standing for materials. The palette is applied
+# by code, so these same templates render as every character in PALETTES.
+#
+# Why this instead of draw calls: a figure built from overlapping primitives has
+# no join between its parts, so the join is nobody's job, and at 24x32 that shows
+# up as a duck. Here the shape is authored. A wrong arm is a wrong line of text.
+#
+#   .  nothing      h hair      H hair lit    g hair shadow
+#   s  skin         S skin sh   k skin lit
+#   e  eye          m mouth     n nose (skin)
+#   t  shirt        T shirt lit d shirt shadow  b belt
+#   p  trouser      P trouser shadow            o boot
+#
+# Rows 0-5 are headroom, the head is rows 6-15, feet land on row 30 (see FEET).
+# Elements are even widths on purpose: on a 24-wide grid an 11-wide shape cannot
+# be centred, and half-pixel drift is what this technique exists to remove.
+# ---------------------------------------------------------------------------
 
-    Proportions matter more than detail at this size: head 7 wide, body 8, legs 3
-    each with a gap, and the arm kept one pixel clear of the torso so the silhouette
-    reads as a person instead of a smock.
-    """
+FRONT = [
+    "........................",  # 0
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "........................",  # 5
+    ".........hhhhhh.........",  # 6  crown
+    "........hhhhhhhh........",  # 7
+    ".......hHhhhhhhhh.......",  # 8  hair catches the light from the upper left
+    ".......hhsssssshh.......",  # 9
+    ".......hssssssssh.......",  # 10
+    ".......hsessssesh.......",  # 11 eyes
+    ".......hssssssssh.......",  # 12
+    ".......hssssssssh.......",  # 13
+    ".......hsssmmsssh.......",  # 14 mouth
+    "........ssssssss........",  # 15 jaw
+    "...........ss...........",  # 16 neck
+    ".......Tttttttddd.......",  # 17 shoulders, lit arm left, shaded arm right
+    ".......Tttttttddd.......",  # 18
+    ".......Tttttttddd.......",  # 19
+    ".......Tttttttddd.......",  # 20
+    ".......Tttttttddd.......",  # 21
+    ".......kbbbbbbbbS.......",  # 22 hands at the wrists, belt across
+    "........pp....PP........",  # 23 legs: a 4px gap, because the outline claims the
+    "........pp....PP........",  # 24 first and last pixel of any gap it can reach
+    "........pp....PP........",  # 25 through the outside. 2px clear is a visible gap;
+    "........pp....PP........",  # 26 2px outlined was a solid smear that welded the
+    "........pp....PP........",  # 27 legs into one block. The gap must out-run the outline.
+    "........pp....PP........",  # 28
+    "........................",  # 29 boots are drawn by code, so they can walk
+    "........................",  # 30
+    "........................",  # 31
+]
+
+SIDE = [
+    "........................",  # 0
+    "........................",
+    "........................",
+    "........................",
+    "........................",
+    "........................",  # 5
+    "........hhhhhh..........",  # 6
+    ".......hhhhhhhhhh.......",  # 7
+    ".......Hhhhhhhhhh.......",  # 8
+    ".......hhhhhsssss.......",  # 9  hair at the back, face at the front
+    ".......hhhhssssss.......",  # 10
+    ".......hhhhsessss.......",  # 11 eye
+    ".......hhhhssssssn......",  # 12 one pixel of nose, outside the head
+    ".......hhhhssssss.......",  # 13
+    ".......hhhhssmsss.......",  # 14 mouth in profile
+    "........hhssssss........",  # 15 jaw
+    "...........ss...........",  # 16
+    "........tttTTttd........",  # 17 the near arm is a lit strip on the torso
+    "........tttTTttd........",  # 18
+    "........tttTTttd........",  # 19
+    "........tttTTttd........",  # 20
+    "........tttTTttd........",  # 21
+    "........bbbbbbbb........",  # 22
+    ".........PPPppp.........",  # 23 two legs, told apart by tone, not by a gap
+    ".........PPPppp.........",  # 24
+    ".........PPPppp.........",  # 25
+    ".........PPPppp.........",  # 26
+    ".........PPPppp.........",  # 27
+    ".........PPPppp.........",  # 28
+    "........................",  # 29
+    "........................",  # 30
+    "........................",  # 31
+]
+
+HEAD_ROWS = set(range(6, 16))
+
+
+def materials(pal):
+    """letter -> colour. Three tones per material and nothing in between."""
     skin, hair, shirt = pal["skin"], pal["hair"], pal["shirt"]
-    y = bob
-    cx = 12 + turn
+    return {
+        "h": hair, "H": tone(hair, 1.30), "g": tone(hair, 0.70),
+        "s": skin, "S": tone(skin, 0.82), "k": tone(skin, 1.12),
+        "e": (26, 22, 30), "m": (150, 96, 92), "n": skin,
+        "t": shirt, "T": tone(shirt, 1.30), "d": tone(shirt, 0.72),
+        "b": tone(shirt, 0.55),
+        "p": TROUSER, "P": TROUSER_D, "o": SHOE,
+    }
 
-    for lx, trouser in ((9, TROUSER), (13, TROUSER_D)):        # legs, with a gap between
-        c.rect(lx, 23 + y, 3, 6, trouser)
-        c.rect(lx, 29 + y, 3, 2, SHOE)
 
-    c.rect(7, 17 + y, 1, 5, tone(shirt, 1.30))                 # lit arm, outside the torso
-    c.rect(16, 17 + y, 1, 5, tone(shirt, 0.66))                # shaded arm
+def check_templates():
+    """A template row of the wrong width is a silent smear. Make it loud instead."""
+    for name, tpl in (("FRONT", FRONT), ("SIDE", SIDE)):
+        if len(tpl) != H:
+            raise SystemExit(f"spritegen: {name} has {len(tpl)} rows, expected {H}")
+        for i, row in enumerate(tpl):
+            if len(row) != W:
+                raise SystemExit(f"spritegen: {name} row {i} is {len(row)} wide, expected {W}: {row!r}")
+            bad = sorted(set(row) - set("." + "".join(materials(PALETTES[0]).keys())))
+            if bad:
+                raise SystemExit(f"spritegen: {name} row {i} has unknown material(s) {bad}")
 
-    c.rect(8, 16 + y, 8, 7, shirt)                             # body
-    c.rect(8, 16 + y, 8, 1, tone(shirt, 1.20))                 # collar catches the light
-    c.rect(15, 17 + y, 1, 5, tone(shirt, 0.74))                # shaded right edge
-    c.rect(8, 22 + y, 8, 1, tone(shirt, 0.60))                 # belt line
 
-    c.rect(11, 14 + y, 2, 2, skin)                             # neck
-    c.disc(cx, 11 + y, 3.5, skin)                              # head
+def stamp(c, tpl, pal, dy=0, dx_head=0, mirrored=False, face_to_hair=False):
+    """lay a template into a canvas, applying the palette"""
+    m = materials(pal)
+    for y, row in enumerate(tpl):
+        if y in HEAD_ROWS:
+            if face_to_hair:                       # the back of a head is hair
+                row = "".join("h" if ch in "seSkmn" else ch for ch in row)
+            if dx_head:                            # a quarter turn: the head shifts
+                row = ("." * dx_head + row[:-dx_head]) if dx_head > 0 else (row[-dx_head:] + "." * -dx_head)
+        if mirrored:
+            row = row[::-1]
+        for x, ch in enumerate(row):
+            if ch != ".":
+                c.px(x, y + dy, m[ch])
 
-    if back:
-        c.disc(cx, 11 + y, 3.5, hair)
-        c.rect(cx - 3, 8 + y, 7, 4, hair)
-        if pal["style"] == "long":
-            c.rect(cx - 3, 11 + y, 7, 7, hair)
-        return
-    c.rect(cx - 3, 8 + y, 7, 3, hair)                          # hair, inside the head only
-    c.rect(cx - 3, 11 + y, 7, 1, tone(skin, 0.86))             # brow shadow under the hair
-    if turn == 0:
-        c.px(cx - 2, 12 + y, (26, 22, 30))                     # two eyes, two pixels
-        c.px(cx + 2, 12 + y, (26, 22, 30))
-        c.px(cx, 14 + y, (150, 96, 92))                        # a mouth
+
+def boots_front(c, pal, frame, dy=0):
+    """Feet do the walking; the legs stay put and never merge into one block."""
+    m = materials(pal)
+    left, right = (7, 29), (14, 29)
+    lift = None
+    if frame == 1:
+        left, lift = (6, 28), "L"
+    elif frame == 3:
+        right, lift = (15, 28), "R"
+    for x, y in (left, right):
+        c.rect(x, y + dy, 3, 2, m["o"])
+    if lift:                                       # the raised foot, one row up
+        x, y = (left if lift == "L" else right)
+        c.rect(x, y + dy, 3, 1, m["o"])
+
+
+def boots_side(c, pal, frame, dy=0):
+    m = materials(pal)
+    back, front = 8, 12
+    if frame == 1:
+        back, front = 6, 14                        # the stride, widest in profile
+    elif frame == 3:
+        back, front = 9, 11                        # the pass, feet together
+    c.rect(front, 29 + dy, 4, 2, m["o"])           # front boot drawn over the back one
+    c.rect(back, 29 + dy, 4, 2, tone(m["o"], 0.72))  # the far boot is a darker leather
+
+
+def long_hair(c, pal, d, dy=0):
+    """style: long - two columns of hair down past the shoulder"""
+    m = materials(pal)
+    if d in (5, 6, 7):                             # seen from behind: it covers the back
+        c.rect(7, 11 + dy, 10, 8, m["h"])
     else:
-        side = 1 if turn > 0 else -1                           # 3/4: one eye, hair biased
-        c.rect(cx - 3 + (2 if side > 0 else 0), 11 + y, 5, 1, hair)
-        c.px(cx + side * 2, 12 + y, (26, 22, 30))
-        c.px(cx + side * 2, 14 + y, (150, 96, 92))
-    if pal["style"] == "long":
-        c.rect(cx - 4, 12 + y, 1, 7, hair)                     # long hair, outside the shoulder
-        c.rect(cx + 3, 12 + y, 1, 6, hair)
-
-
-def draw_side(c, pal, stride, bob, back=False):
-    """a profile facing right; the caller mirrors it for the left-facing views."""
-    skin, hair, shirt = pal["skin"], pal["hair"], pal["shirt"]
-    y = bob
-
-    # Legs keep their columns and the FEET do the walking: at this size, swinging two
-    # 3px legs through each other just welds them into one block. Fixed legs with
-    # moving boots reads as a march and never merges.
-    c.rect(10, 23 + y, 2, 6, TROUSER)                          # back leg
-    c.rect(9 - stride, 29 + y, 3, 2, SHOE)
-    c.rect(13, 23 + y, 2, 6, TROUSER_D)                        # front leg
-    c.rect(14 + stride, 29 + y, 3, 2, SHOE)
-
-    # the near arm is a lighter strip ON the torso, because a profile hides the rest
-    c.rect(9, 16 + y, 6, 7, shirt)                             # a narrower body in profile
-    c.rect(9, 16 + y, 6, 1, tone(shirt, 1.20))
-    c.rect(14, 17 + y, 1, 5, tone(shirt, 0.74))
-    c.rect(9, 22 + y, 6, 1, tone(shirt, 0.60))
-    c.rect(12 + stride, 17 + y, 2, 5, tone(shirt, 1.30))       # drawn last, so it shows
-
-    c.rect(11, 14 + y, 2, 2, skin)                             # neck
-    c.disc(12, 11 + y, 3.5, skin)                              # head
-
-    if back:
-        c.disc(12, 11 + y, 3.5, hair)
-        c.rect(9, 8 + y, 6, 4, hair)
-        if pal["style"] == "long":
-            c.rect(9, 11 + y, 6, 7, hair)
-        return
-    c.rect(9, 8 + y, 5, 4, hair)                               # hair covers the back of the skull
-    c.rect(9, 11 + y, 2, 3, hair)
-    c.rect(9, 11 + y, 5, 1, tone(skin, 0.86))                  # brow shadow
-    c.px(15, 12 + y, skin)                                     # one pixel of nose
-    c.px(14, 12 + y, (26, 22, 30))                             # one eye
-    c.px(15, 14 + y, (150, 96, 92))                            # mouth in profile
-    if pal["style"] == "long":
-        c.rect(8, 11 + y, 2, 8, hair)
-    return c
+        c.rect(6, 10 + dy, 1, 9, m["h"])
+        c.rect(17, 10 + dy, 1, 8, m["h"])
 
 
 def build_frame(pal, d, frame):
     """one sprite: which way it faces, and where in the walk cycle it is"""
     c = Canvas()
     walking = frame < WALK
-    stride = STRIDE[frame % WALK] if walking else 0
-    if walking:
-        bob = BOB[frame % WALK]
-    else:
-        bob = IDLE_BOB[(frame - WALK) % IDLE]
+    dy = (BOB[frame % WALK] if walking else IDLE_BOB[(frame - WALK) % IDLE])
 
-    if d == 2:
-        draw_front(c, pal, bob)
-    elif d == 6:
-        draw_front(c, pal, bob, back=True)
-    elif d == 0:
-        draw_side(c, pal, stride, bob)
-    elif d == 4:
-        c = draw_side(c, pal, stride, bob).mirrored()
-    elif d == 1:
-        draw_front(c, pal, bob, turn=1)
-    elif d == 3:
-        draw_front(c, pal, bob, turn=-1)
-    elif d == 7:
-        draw_front(c, pal, bob, back=True, turn=1)
-    elif d == 5:
-        draw_front(c, pal, bob, back=True, turn=-1)
+    if d in (1, 2, 3):                             # toward the camera, and its turns
+        stamp(c, FRONT, pal, dy=dy, dx_head={1: 1, 2: 0, 3: -1}[d])
+        boots_front(c, pal, frame, dy)
+    elif d in (5, 6, 7):                           # and away from it
+        stamp(c, FRONT, pal, dy=dy, dx_head={5: -1, 6: 0, 7: 1}[d], face_to_hair=True)
+        boots_front(c, pal, frame, dy)
+    else:                                          # 0 faces right; 4 is its mirror
+        stamp(c, SIDE, pal, dy=dy)
+        boots_side(c, pal, frame, dy)
+        if d == 4:
+            c = c.mirrored()
+    if pal["style"] == "long":
+        long_hair(c, pal, d, dy)
 
     c.outline()
     return c
@@ -269,6 +350,7 @@ def main():
     ap.add_argument("--sheet", action="store_true", help="also write a contact sheet")
     args = ap.parse_args()
 
+    check_templates()
     OUT.mkdir(parents=True, exist_ok=True)
     sheet_w = DIRS * FRAMES * W
     sheet_h = len(PALETTES) * H
