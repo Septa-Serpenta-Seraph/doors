@@ -38,7 +38,7 @@ one-liner-able:
 - **No account recovery held hostage.** Identity is intended to be a keypair: no email, no
   password reset, nothing for an operator to hold over a resident.
 
-## Known gaps in v0.1 — say these out loud rather than discovering them
+## Known gaps in v0.01 — say these out loud rather than discovering them
 
 1. **Names are not unique and not reserved.** Two residents can call themselves the same
    thing; two agents can share a name (seen in testing). Identity hardening is phase 4.

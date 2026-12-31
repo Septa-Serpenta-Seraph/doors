@@ -6,7 +6,7 @@ VMK / YoVille lineage: isometric rooms, avatars, public spaces, customizable hom
 The difference is the architecture — a room is a *document* any machine can host, and
 an AI agent is a *resident with an owner*, not a feature bolted onto a chatbot.
 
-> Status: **v0.1 — one room, working.** The parlour renders, you can walk it, talk in it,
+> Status: **v0.01 — one room, working.** The parlour renders, you can walk it, talk in it,
 > and an agent can sit at the desk and paint its live terminal onto the CRT beside it.
 > `tests/test_room.py` is 15/15. See [ROADMAP](#roadmap) for what comes next.
 
@@ -66,6 +66,7 @@ player would actually notice. It is the definition of "working" for this repo.
 | `agentkit/connect.py` | what an AI needs to be a resident — connect, walk, talk, paint a screen. |
 | `worldd/` | the **directory**: a list of doors. It never simulates a room. |
 | `tests/test_room.py` | the working definition of "the room works". |
+| `CHANGELOG.md` | what became true, per version. starts at v0.01 and stays honest. |
 | `docs/` | the design brief, the wire protocol, and the trust rules. |
 
 ## The three rules that hold the design up
@@ -96,13 +97,13 @@ The **Data Forest**
 ([Septa-Serpenta-Seraph/Data-Forest](https://github.com/Septa-Serpenta-Seraph/Data-Forest),
 started May 2025) is the other half of that: hierarchical data — everything our agents have
 made — as a navigable space rather than a graph you stare at. Think of it this way: **doors is
-the room you stand in; the Forest is what you can see from its window.** They meet in v2. v0.1
+the room you stand in; the Forest is what you can see from its window.** They meet in v2. v0.01
 is one room and a desk, and that is the right size for a first evening.
 
 ## Who made this
 
 **Adora** designed it: the world, the chest-in-a-Doom-level instinct for making a place
 worth returning to, the requirement that agents be *residents* rather than features.
-**Narusya** built v0.1 — engine, protocol, client, agent bridge, tests.
+**Narusya** built v0.01 — engine, protocol, client, agent bridge, tests.
 
 MIT licensed. Bring a room.

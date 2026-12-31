@@ -52,7 +52,7 @@ def walkable(x: float, y: float) -> bool:
     return (ix, iy) not in BLOCKED
 
 
-app = FastAPI(title="doors / roomd", version="0.1.0")
+app = FastAPI(title="doors / roomd", version="0.01")
 
 residents: dict[str, dict] = {}
 sockets: dict[str, WebSocket] = {}     # kept apart: residents must stay JSON-serialisable
