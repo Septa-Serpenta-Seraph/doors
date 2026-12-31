@@ -166,6 +166,7 @@ function drawTerrain(){
     else if (it.kind === "prop") drawProp(it.p);
     else drawWho(it.o);
   }
+  drawMotes();
   drawVignette();
 }
 
@@ -269,16 +270,51 @@ function drawWall(x, y, ch){
   };
   face(-TW/2); face(TW/2);
 
-  if (ch === "w"){                                             // a pane, and its glow
-    ctx.fillStyle = "rgba(152,202,242,.58)";
+  if (ch === "w"){
+    /* a window you can SEE through: night sky, stars and a moon, clipped to the pane.
+       A flat blue rectangle says "window"; a sky with depth in it says "outside". */
+    const p1 = [sx - TW/2 + 9, sy - WALLH + 11];
+    const p2 = [sx - 7,         sy + TH/2 - WALLH + 9];
+    const p3 = [sx - 7,         sy + TH/2 - 10];
+    const p4 = [sx - TW/2 + 9,  sy - 6];
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(sx - TW/2 + 9, sy - WALLH + 11);
-    ctx.lineTo(sx - 7, sy + TH/2 - WALLH + 9);
-    ctx.lineTo(sx - 7, sy + TH/2 - 10);
-    ctx.lineTo(sx - TW/2 + 9, sy - 6);
-    ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = "rgba(240,217,138,.38)"; ctx.lineWidth = 1;
+    ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
+    ctx.lineTo(p3[0], p3[1]); ctx.lineTo(p4[0], p4[1]);
+    ctx.closePath(); ctx.clip();
+    const sky = ctx.createLinearGradient(p1[0], p1[1], p4[0], p4[1]);
+    sky.addColorStop(0, "#1b2a52");
+    sky.addColorStop(0.55, "#3b4a7a");
+    sky.addColorStop(1, "#8a7fa8");
+    ctx.fillStyle = sky;
+    ctx.fillRect(p1[0] - 4, p1[1] - 4, TW + 8, TH + WALLH + 12);
+    const sd = jitter(x, y, 7);                       // stars, seeded per window
+    for (let i = 0; i < 7; i++){
+      const s = jitter(x + i, y + i * 3, 11);
+      ctx.fillStyle = `rgba(255,255,255,${(0.35 + s*0.5).toFixed(2)})`;
+      ctx.fillRect(p1[0] + 4 + s*30, p1[1] + 3 + ((s*97) % 26), 1.4, 1.4);
+    }
+    ctx.fillStyle = "#f4eccd";                         // a moon, half behind the frame
+    ctx.beginPath();
+    ctx.arc(p1[0] + 26 + sd*6, p1[1] + 9, 5.2, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "rgba(20,28,52,.55)";
+    ctx.beginPath();
+    ctx.arc(p1[0] + 23 + sd*6, p1[1] + 7.4, 4.4, 0, 6.29); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = "rgba(30,24,20,.75)"; ctx.lineWidth = 1;   // frame + cross bars
+    ctx.beginPath();
+    ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]);
+    ctx.lineTo(p3[0], p3[1]); ctx.lineTo(p4[0], p4[1]);
+    ctx.closePath(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo((p1[0] + p4[0]) / 2, (p1[1] + p4[1]) / 2);
+    ctx.lineTo((p2[0] + p3[0]) / 2, (p2[1] + p3[1]) / 2);
     ctx.stroke();
+    ctx.fillStyle = "#3a2f28";                                  // a sill to lean on
+    ctx.beginPath();
+    ctx.moveTo(p4[0] - 3, p4[1]); ctx.lineTo(p3[0] + 3, p3[1]);
+    ctx.lineTo(p3[0] + 3, p3[1] + 4); ctx.lineTo(p4[0] - 3, p4[1] + 4);
+    ctx.closePath(); ctx.fill();
   }
 }
 
@@ -302,14 +338,40 @@ function drawLight(){
     }
   }
   for (const p of (room.props || [])){
-    if (p.kind !== "lamp") continue;                            // lamplight pooling
-    const [sx, sy] = toScreen(p.x, p.y);
-    const g = ctx.createRadialGradient(sx, sy - 4, 8, sx, sy - 4, 158);
-    g.addColorStop(0, "rgba(255,226,150,.34)");
-    g.addColorStop(0.45, "rgba(255,226,150,.13)");
-    g.addColorStop(1, "rgba(255,226,150,0)");
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.ellipse(sx, sy - 4, 158, 82, 0, 0, 6.29); ctx.fill();
+    if (p.kind === "lamp"){                                     // lamplight pooling
+      const [sx, sy] = toScreen(p.x, p.y);
+      const g = ctx.createRadialGradient(sx, sy - 4, 8, sx, sy - 4, 158);
+      g.addColorStop(0, "rgba(255,226,150,.34)");
+      g.addColorStop(0.45, "rgba(255,226,150,.13)");
+      g.addColorStop(1, "rgba(255,226,150,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(sx, sy - 4, 158, 82, 0, 0, 6.29); ctx.fill();
+    } else if (p.kind === "fireplace"){                         // firelight, and it flickers
+      const [fx, fy] = toScreen(p.x + (p.w || 1) / 2, p.y + (p.h || 1) / 2);
+      const t = performance.now();
+      const f = 0.30 + Math.sin(t / 210) * 0.05 + Math.sin(t / 77) * 0.03;
+      const g = ctx.createRadialGradient(fx, fy - 10, 10, fx, fy - 10, 200);
+      g.addColorStop(0, `rgba(255,170,84,${f.toFixed(3)})`);
+      g.addColorStop(0.45, `rgba(255,148,68,${(f * 0.4).toFixed(3)})`);
+      g.addColorStop(1, "rgba(255,148,68,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(fx, fy - 10, 200, 104, 0, 0, 6.29); ctx.fill();
+    }
+  }
+}
+
+/* dust in the light: sixteen motes drifting up through the room. Cheap, and it is
+   what makes a static room feel like air is in it. */
+function drawMotes(){
+  const t = performance.now() / 1000;
+  for (let i = 0; i < 16; i++){
+    const s = jitter(i, i * 7, 13);
+    const [wx, wy] = toScreen(room.size[0] * jitter(i, 3, 17), room.size[1] * jitter(i, 9, 19));
+    const x = wx + Math.sin(t * 0.33 + i) * 30;
+    const y = wy - ((t * 6 + s * 130) % 130) + 60 + Math.cos(t * 0.5 + i) * 9;
+    const a = 0.10 + 0.10 * (1 + Math.sin(t * 1.4 + i * 2)) * 0.5;
+    ctx.fillStyle = `rgba(255,238,190,${a.toFixed(3)})`;
+    ctx.beginPath(); ctx.arc(x, y, 1.3, 0, 6.29); ctx.fill();
   }
 }
 
@@ -354,9 +416,47 @@ function isoBox(sx, sy, halfW, halfH, hgt, top, face){
   ctx.stroke();
 }
 
+/* a prism for furniture with a footprint wider than one tile: four distinct
+   corners, because a 2x1 shape is not a symmetric diamond */
+function footprintQuad(p, lift){
+  const w = p.w || 1, h = p.h || 1;
+  const cx = p.x + w / 2, cy = p.y + h / 2;
+  const [ox, oy] = toScreen(cx, cy);
+  const corner = (tx, ty) => {
+    const dx = tx - cx, dy = ty - cy;
+    return [ox + (dx - dy) * 32, oy + (dx + dy) * 16 - (lift || 0)];
+  };
+  return [corner(p.x, p.y), corner(p.x + w, p.y), corner(p.x + w, p.y + h), corner(p.x, p.y + h)];
+}
+
+function isoPrism(p, hgt, topCol, faceACol, faceBCol){
+  const b = footprintQuad(p, 0), t = footprintQuad(p, hgt);
+  ctx.fillStyle = faceACol;                     // +x face
+  ctx.beginPath();
+  ctx.moveTo(t[1][0], t[1][1]); ctx.lineTo(t[2][0], t[2][1]);
+  ctx.lineTo(b[2][0], b[2][1]); ctx.lineTo(b[1][0], b[1][1]);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = faceBCol;                     // +y face
+  ctx.beginPath();
+  ctx.moveTo(t[2][0], t[2][1]); ctx.lineTo(t[3][0], t[3][1]);
+  ctx.lineTo(b[3][0], b[3][1]); ctx.lineTo(b[2][0], b[2][1]);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = topCol;                       // top
+  ctx.beginPath();
+  ctx.moveTo(t[0][0], t[0][1]); ctx.lineTo(t[1][0], t[1][1]);
+  ctx.lineTo(t[2][0], t[2][1]); ctx.lineTo(t[3][0], t[3][1]);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = "rgba(255,231,180,.18)"; ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(t[3][0], t[3][1]); ctx.lineTo(t[0][0], t[0][1]);
+  ctx.lineTo(t[1][0], t[1][1]);
+  ctx.stroke();
+  return { b, t };
+}
+
 function drawProp(p){
   const [sx, sy] = toScreen(p.x, p.y);
-  if (sx < -260 || sx > VW + 260 || sy < -260 || sy > VH + 260) return;
+  if (sx < -320 || sx > VW + 320 || sy < -320 || sy > VH + 320) return;
   if (p.kind === "desk"){
     shadowAt(sx, sy, 34, 17);
     isoBox(sx, sy, 31, 14, 27, "#8a5f36", "#5c3d24");
@@ -411,6 +511,72 @@ function drawProp(p){
     g.addColorStop(0, "rgba(255,238,170,.60)"); g.addColorStop(1, "rgba(255,238,170,0)");
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(sx, sy - 52, 26, 0, 6.29); ctx.fill();
+  } else if (p.kind === "fireplace"){
+    const [cx, cy] = toScreen(p.x + (p.w || 1) / 2, p.y + (p.h || 1) / 2);
+    shadowAt(cx, cy, 40, 20);
+    const { b, t } = isoPrism(p, 46, "#4a4350", "#332e3c", "#2a2532");
+    const mx = (t[2][0] + t[3][0]) / 2, my = (t[2][1] + t[3][1]) / 2;
+    const hx = (b[2][0] + b[3][0]) / 2, hy = (b[2][1] + b[3][1]) / 2;
+    ctx.save();                                   // the hearth, on the face the room sees
+    ctx.beginPath();
+    ctx.moveTo(t[2][0], t[2][1]); ctx.lineTo(t[3][0], t[3][1]);
+    ctx.lineTo(b[3][0], b[3][1]); ctx.lineTo(b[2][0], b[2][1]);
+    ctx.closePath(); ctx.clip();
+    const w = 30;
+    ctx.fillStyle = "#120d12";                    // an arched mouth
+    ctx.beginPath();
+    ctx.moveTo(mx - w/2, hy - 2);
+    ctx.lineTo(mx - w/2, my + 13);
+    ctx.quadraticCurveTo(mx, my - 7, mx + w/2, my + 13);
+    ctx.lineTo(mx + w/2, hy - 2);
+    ctx.closePath(); ctx.fill();
+    const ft = performance.now() / 1000;          // fire that moves
+    const flick = 1 + Math.sin(ft * 9) * 0.12 + Math.sin(ft * 23) * 0.06;
+    for (let i = -1; i <= 1; i++){
+      const fx = mx + i * 8, fh = (21 - Math.abs(i) * 5) * flick;
+      ctx.fillStyle = i === 0 ? "rgba(255,214,120,.95)" : "rgba(238,136,58,.9)";
+      ctx.beginPath();
+      ctx.moveTo(fx - 5, hy - 5);
+      ctx.quadraticCurveTo(fx - 2, hy - 5 - fh * 0.6, fx, hy - 5 - fh);
+      ctx.quadraticCurveTo(fx + 2, hy - 5 - fh * 0.6, fx + 5, hy - 5);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = "rgba(255,242,196,.92)";      // the hot core
+    ctx.beginPath(); ctx.ellipse(mx, hy - 6, 9, 3.2, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "#3a2118";                    // logs
+    ctx.fillRect(mx - 13, hy - 8, 26, 3.4);
+    ctx.restore();
+    ctx.fillStyle = "#5a5060";                    // a mantel to put things on
+    ctx.beginPath();
+    ctx.moveTo(t[0][0], t[0][1] - 5); ctx.lineTo(t[1][0], t[1][1] - 5);
+    ctx.lineTo(t[2][0], t[2][1] - 5); ctx.lineTo(t[3][0], t[3][1] - 5);
+    ctx.closePath(); ctx.fill();
+  } else if (p.kind === "bookshelf"){
+    const [cx, cy] = toScreen(p.x + (p.w || 1) / 2, p.y + (p.h || 1) / 2);
+    shadowAt(cx, cy, 22, 11);
+    const { b, t } = isoPrism(p, 54, "#5a4030", "#3d2a1e", "#33231a");
+    const mx = (t[2][0] + t[3][0]) / 2, my = (t[2][1] + t[3][1]) / 2;
+    const hx = (b[2][0] + b[3][0]) / 2, hy = (b[2][1] + b[3][1]) / 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(t[2][0], t[2][1]); ctx.lineTo(t[3][0], t[3][1]);
+    ctx.lineTo(b[3][0], b[3][1]); ctx.lineTo(b[2][0], b[2][1]);
+    ctx.closePath(); ctx.clip();
+    const rows = 3, rowH = (hy - my - 8) / rows;
+    const SPINES = ["#8a5f6e", "#5f7a8a", "#8a7a4f", "#6d5f8a", "#4f7a5f", "#8a4f4f", "#7a6a4f"];
+    for (let r = 0; r < rows; r++){
+      const y = my + 7 + r * rowH;
+      ctx.fillStyle = "#3a2a20";                  // books stand on a shelf
+      ctx.fillRect(mx - 16, y + rowH - 3, 32, 3);
+      let bx = mx - 15;
+      for (let i = 0; i < 9 && bx < mx + 11; i++){
+        const wBook = 2.4 + jitter(i, r, 5) * 2.2;
+        ctx.fillStyle = SPINES[Math.floor(jitter(i, r, 9) * SPINES.length)];
+        ctx.fillRect(bx, y, wBook, rowH - 4.5);
+        bx += wBook + 1.1;
+      }
+    }
+    ctx.restore();
   }
 }
 
@@ -419,7 +585,7 @@ function drawScreen(p){
   const sc = screens.get(p.screen);
   if (!sc) return;
   const [sx, sy] = toScreen(p.x, p.y);
-  const bw = 118, bh = 64, bx = sx - bw/2, by = sy - 92;
+  const bw = 118, bh = 64, bx = sx - bw/2, by = sy - 74;
   ctx.fillStyle = "rgba(6,10,8,.92)";
   ctx.fillRect(bx, by, bw, bh);
   ctx.strokeStyle = "rgba(122,199,160,.55)"; ctx.lineWidth = 1; ctx.strokeRect(bx, by, bw, bh);
@@ -443,9 +609,20 @@ function avatarColors(a){
            shirt: a.shirt || "#7ac7a0" };
 }
 
+/* Facing is what the VIEWER sees, so the index is computed in screen space:
+   0 = right, 2 = toward the camera, 4 = left, 6 = away. */
+function faceFromDir(d){
+  return (d === 1 || d === 2 || d === 3) ? "front"
+       : (d === 5 || d === 6 || d === 7) ? "back"
+       : d === 0 ? "right" : "left";
+}
+
 function drawWho(o){
   const [sx, sy] = toScreen(o.x, o.y);
   const c = avatarColors(o.avatar || {});
+  const face = o.face || faceFromDir(o.dir === undefined ? 2 : o.dir);
+  const side = (face === "left" || face === "right");
+  const flip = face === "left" ? -1 : 1;
   const walk = o.moving ? Math.sin(performance.now()/130 + (o.x + o.y)) : 0;
   const bob = o.moving ? walk * 1.1 : Math.sin(performance.now()/620 + (o.x + o.y)) * 0.7;
   const feet = sy - 2 + bob;              // everything is measured up from the feet,
@@ -454,37 +631,81 @@ function drawWho(o){
   const head = feet - 37;
 
   ctx.fillStyle = "rgba(0,0,0,.30)";      // shadow first, so it sits under everything
-  ctx.beginPath(); ctx.ellipse(sx, sy + 3, 12, 5.5, 0, 0, 6.29); ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(sx, sy + 3, side ? 9.5 : 12, 5.5, 0, 0, 6.29); ctx.fill();
 
-  ctx.fillStyle = "#26222e";              // legs, alternating on a walk cycle
-  ctx.fillRect(sx - 6.0 + walk * 2.4, hip, 4.5, 14 - Math.abs(walk) * 1.5);
-  ctx.fillRect(sx + 1.5 - walk * 2.4, hip, 4.5, 14 - Math.abs(walk) * 1.5);
+  ctx.fillStyle = "#26222e";              // legs
+  if (side){                              // in profile the legs stride apart
+    ctx.fillRect(sx - 2.5 + walk * 5, hip, 4.5, 14 - Math.abs(walk) * 1.5);
+    ctx.fillRect(sx - 2.5 - walk * 5, hip, 4.5, 14 - Math.abs(walk) * 1.5);
+  } else {
+    ctx.fillRect(sx - 6.0 + walk * 2.4, hip, 4.5, 14 - Math.abs(walk) * 1.5);
+    ctx.fillRect(sx + 1.5 - walk * 2.4, hip, 4.5, 14 - Math.abs(walk) * 1.5);
+  }
   ctx.fillStyle = "#1b1822";              // shoes
-  ctx.fillRect(sx - 6.5 + walk * 2.4, feet - 3, 5.5, 3);
-  ctx.fillRect(sx + 1.0 - walk * 2.4, feet - 3, 5.5, 3);
+  if (side){
+    ctx.fillRect(sx - 3 + walk * 5, feet - 3, 6.5, 3);
+    ctx.fillRect(sx - 3 - walk * 5, feet - 3, 6.5, 3);
+  } else {
+    ctx.fillRect(sx - 6.5 + walk * 2.4, feet - 3, 5.5, 3);
+    ctx.fillRect(sx + 1.0 - walk * 2.4, feet - 3, 5.5, 3);
+  }
 
   ctx.strokeStyle = c.shirt;              // arms, swinging against the legs
   ctx.lineWidth = 3; ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(sx - 7, sho + 4); ctx.lineTo(sx - 10.5 - walk*2.6, sho + 15); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(sx + 7, sho + 4); ctx.lineTo(sx + 10.5 + walk*2.6, sho + 15); ctx.stroke();
+  if (side){                              // only the near arm is visible in profile
+    ctx.beginPath();
+    ctx.moveTo(sx + flip * 1, sho + 4);
+    ctx.lineTo(sx + flip * 1 + walk * 5, sho + 15);
+    ctx.stroke();
+  } else {
+    ctx.beginPath(); ctx.moveTo(sx - 7, sho + 4); ctx.lineTo(sx - 10.5 - walk*2.6, sho + 15); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(sx + 7, sho + 4); ctx.lineTo(sx + 10.5 + walk*2.6, sho + 15); ctx.stroke();
+  }
 
-  ctx.fillStyle = c.shirt;                // body, shoulders touching the neck
+  const bw = side ? 6.0 : 8.5;            // body, shoulders touching the neck
+  ctx.fillStyle = c.shirt;
   ctx.beginPath();
-  ctx.moveTo(sx - 7.5, sho + 3);
-  ctx.quadraticCurveTo(sx, sho - 3, sx + 7.5, sho + 3);
-  ctx.lineTo(sx + 8.5, hip + 1);
-  ctx.lineTo(sx - 8.5, hip + 1);
+  ctx.moveTo(sx - bw, sho + 3);
+  ctx.quadraticCurveTo(sx, sho - 3, sx + bw, sho + 3);
+  ctx.lineTo(sx + bw, hip + 1);
+  ctx.lineTo(sx - bw, hip + 1);
   ctx.closePath(); ctx.fill();
 
   ctx.fillStyle = c.skin;                 // neck, so the head is attached
   ctx.fillRect(sx - 2.5, sho - 5, 5, 6);
 
   ctx.beginPath(); ctx.arc(sx, head, 7, 0, 6.29); ctx.fill();      // head
-  ctx.fillStyle = c.hair;                                            // hair
-  ctx.beginPath(); ctx.arc(sx, head - 1.4, 7, Math.PI * 1.02, Math.PI * 2 - 0.02); ctx.fill();
-  ctx.fillStyle = "rgba(20,16,24,.85)";                              // eyes: two dots is
-  ctx.beginPath(); ctx.arc(sx - 2.4, head + 1.2, 1.1, 0, 6.29); ctx.fill();   // enough to read
-  ctx.beginPath(); ctx.arc(sx + 2.4, head + 1.2, 1.1, 0, 6.29); ctx.fill();   // as a face
+
+  if (face === "back"){                   // all hair, no face: you are looking at the back
+    ctx.fillStyle = c.hair;
+    ctx.beginPath(); ctx.arc(sx, head, 7, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.07)";
+    ctx.beginPath(); ctx.arc(sx, head - 2.2, 5, 0, 6.29); ctx.fill();
+  } else if (side){                       // a real profile: fringe, one eye, a nose
+    ctx.fillStyle = c.hair;
+    ctx.beginPath(); ctx.arc(sx, head, 7, 0, 6.29); ctx.fill();
+    ctx.fillStyle = c.skin;
+    ctx.beginPath(); ctx.arc(sx + flip * 1.6, head + 0.6, 5.6, 0, 6.29); ctx.fill();
+    ctx.fillStyle = c.hair;
+    ctx.beginPath(); ctx.arc(sx + flip * 1.6, head - 2.4, 5.6, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = c.skin;
+    ctx.beginPath();
+    ctx.moveTo(sx + flip * 7.2, head);
+    ctx.lineTo(sx + flip * 10, head + 1);
+    ctx.lineTo(sx + flip * 7.2, head + 2.6);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "rgba(20,16,24,.85)";
+    ctx.beginPath(); ctx.arc(sx + flip * 4.2, head + 0.4, 1.15, 0, 6.29); ctx.fill();
+  } else {                                // facing you: hair, two eyes, a mouth
+    ctx.fillStyle = c.hair;
+    ctx.beginPath(); ctx.arc(sx, head - 1.4, 7, Math.PI * 1.02, Math.PI * 2 - 0.02); ctx.fill();
+    ctx.fillStyle = "rgba(20,16,24,.85)";
+    ctx.beginPath(); ctx.arc(sx - 2.4, head + 1.2, 1.1, 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.arc(sx + 2.4, head + 1.2, 1.1, 0, 6.29); ctx.fill();
+    ctx.fillStyle = "rgba(130,80,80,.5)";
+    ctx.fillRect(sx - 1.5, head + 4.3, 3, 1);
+  }
 
   if (o.kind === "agent"){                // never hidden, never optional
     const ay = head - 12;
@@ -555,7 +776,13 @@ function tick(){
     const nx = me.x + vx * spd * 1.9, ny = me.y + vy * spd * 1.9;
     if (walkable(nx, me.y)) me.x = nx;
     if (walkable(me.x, ny)) me.y = ny;
-    me.dir = Math.atan2(vy, vx) < 0 ? 0 : 2;
+    /* facing is what the viewer sees, so it is computed in screen space, then sent
+       as an 8-way index: 0 = right, 2 = toward the camera, 4 = left, 6 = away. */
+    const sdx = vx - vy, sdy = (vx + vy) * 0.5;
+    let idx = Math.round(Math.atan2(sdy, sdx) / (Math.PI / 4));
+    if (idx < 0) idx += 8;
+    me.dir = idx % 8;
+    me.face = faceFromDir(me.dir);
     moved = true;
     const now = performance.now();
     if (connected && now - lastSend > 90){
